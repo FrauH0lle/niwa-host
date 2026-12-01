@@ -104,6 +104,8 @@
       niwa-collaboration-relay-host-token
       (let ((token (getenv "NIWA_RELAY_HOST_TOKEN")))
         (and token (not (string-empty-p token)) token)))
+;; Child processes must not inherit the relay credential.
+(setenv "NIWA_RELAY_HOST_TOKEN" nil)
 (niwa-install)
 
 ;; The repositories in /projects are workspaces: the model branches, commits
