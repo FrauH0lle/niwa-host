@@ -168,6 +168,16 @@
 (setq niwa-default-chat-preset 'implement)
 (setf (alist-get 'implement niwa-action-preset-alist) 'niwa-gpt6)
 
+;; Report-only Dependabot pilot (always-on map, Phase 0): the run can fetch
+;; and notify but has no file, shell or Eval tools, so injected text in a PR
+;; finds nothing on the host to read or send.
+(niwa-define-preset dependabot-watch
+    :description "Report-only Dependabot watch: WebFetch and Notify only"
+    :parents (niwa-gpt6)
+    :model 'gpt-6-luna
+    :reasoning-effort 'medium
+    :tools ((:tool "WebFetch") (:tool "Notify")))
+
 
 ;;
 ;;; Lobby
