@@ -106,6 +106,35 @@
         (and token (not (string-empty-p token)) token)))
 ;; Child processes must not inherit the relay credential.
 (setenv "NIWA_RELAY_HOST_TOKEN" nil)
+
+;; Interactive lobbies still mount git/HOST; this is its container path.
+(with-eval-after-load 'niwa-read-restriction
+  (add-to-list 'niwa-read-restriction-host-denials "/home/niwa/.config/git"))
+
+(when (require 'niwa-dispatcher nil t)
+  ;; No host-specific proof has certified this deployment for report starts.
+  (setq-default niwa-dispatcher-unattended nil)
+  (with-eval-after-load 'niwa-dispatcher-support
+    (advice-add 'niwa-dispatcher-check-launch :before-while #'ignore))
+  (with-eval-after-load 'niwa-workspace-schedule
+    (advice-add 'niwa-workspace-schedule-launch-event :before
+                (lambda (&rest _)
+                  (user-error "Host report starts are blocked: git credential denial is not proven"))))
+  (setopt niwa-dispatcher-inbox-directory "/var/lib/niwa/inbox")
+  (when-let* ((owner (getenv "NIWA_GITHUB_OWNER_ID"))
+              ((not (string-empty-p owner))))
+    (if (string-match-p "\\`[1-9][0-9]*\\'" owner)
+        (setq niwa-workspace-schedule-owner-author-ids `(("github" . ,owner)))
+      (message "NIWA_GITHUB_OWNER_ID must be a numeric GitHub account ID")))
+  (when-let* ((backend (getenv "NIWA_DISPATCHER_BACKEND"))
+              ((not (string-empty-p backend))))
+    (require 'gptel-anthropic)
+    (add-to-list 'auth-sources (expand-file-name "dispatcher.authinfo" user-emacs-directory))
+    (gptel-make-anthropic backend :stream t :key #'gptel-api-key-from-auth-source)
+    (condition-case err
+        (setopt niwa-dispatcher-backend backend)
+      (user-error (message "%s" (error-message-string err))))))
+
 (niwa-install)
 
 ;; The repositories in /projects are workspaces: the model branches, commits

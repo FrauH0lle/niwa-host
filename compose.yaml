@@ -8,7 +8,7 @@
 #   ./project add HOST NAME     add a project (and lobby) to a host
 #   ./project clone HOST NAME URL a repository the model works in
 #   ./project ref HOST NAME URL a read-only reference repo for a project
-#   ./lobby-link HOST [NAME]    print a lobby owner link and its QR code
+#   ./lobby-link HOST [NAME|--host]  print a project or host owner link
 #   ./attach HOST               open a terminal frame on that daemon
 #
 # compose.refs.yaml, written by ./project, adds the projects' reference
@@ -42,6 +42,18 @@ x-host: &host
     # XDG_CONFIG_HOME.
     GIT_CONFIG_GLOBAL: /home/niwa/.config/git/config
 
+x-gateway: &gateway
+  image: localhost/niwa-gateway:latest
+  build:
+    context: ./src/niwa/gateway
+    dockerfile: ../../../Dockerfile.gateway
+    args:
+      HOST_UID: ${HOST_UID:-1000}
+  userns_mode: keep-id
+  user: ${HOST_UID:-1000}
+  restart: unless-stopped
+  read_only: true
+
 services:
   private:
     <<: *host
@@ -54,6 +66,7 @@ services:
       - ${PRIVATE_PROJECTS:-./projects/private}:/projects
       - private-state:/home/niwa/.emacs.d
       - private-tools:/home/niwa/tools
+      - private-events:/var/lib/niwa
       - ./init.el:/home/niwa/.emacs.d/init.el:ro
       # Read-only: both hosts load it, so a writable copy would let one
       # trust boundary plant code in the other.  ./update compiles it.
@@ -71,10 +84,25 @@ services:
       - ${PUBLIC_PROJECTS:-./projects/public}:/projects
       - public-state:/home/niwa/.emacs.d
       - public-tools:/home/niwa/tools
+      - public-events:/var/lib/niwa
       - ./init.el:/home/niwa/.emacs.d/init.el:ro
       - ./src:/src:ro
       - ./git/public:/home/niwa/.config/git:ro
       - ./profile.sh:/etc/profile.d/niwa-project.sh:ro
+
+  private-gateway:
+    <<: *gateway
+    profiles: [private-gateway]
+    volumes:
+      - private-events:/var/lib/niwa
+      - ./gateway-credentials/private:/run/niwa-gateway:ro
+
+  public-gateway:
+    <<: *gateway
+    profiles: [public-gateway]
+    volumes:
+      - public-events:/var/lib/niwa
+      - ./gateway-credentials/public:/run/niwa-gateway:ro
 
 volumes:
   # Codex login, eln-cache and niwa's user state, one per service.  The
@@ -91,3 +119,7 @@ volumes:
     name: niwa-host_private-tools
   public-tools:
     name: niwa-host_public-tools
+  private-events:
+    name: niwa-host_private-events
+  public-events:
+    name: niwa-host_public-events

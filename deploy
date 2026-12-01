@@ -29,6 +29,7 @@ fi
 staging=.niwa-host-deploy
 tar -c --exclude=./.env --exclude=./src --exclude=./projects --exclude=./refs \
     --exclude=./compose.refs.yaml --exclude=./git \
+    --exclude=./gateway-credentials \
     --exclude=./update.log . |
   ssh "$@" "rm -rf $staging && mkdir $staging && tar -x -C $staging"
 ssh -t "$@" "$sudo sh -euc '

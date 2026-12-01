@@ -2,22 +2,29 @@
 # Print a project's lobby owner link, and its QR code when qrencode is
 # installed.  Treat it like a password: it can open and create sessions.
 # For colleagues, hand on a full link instead (Invite, in the lobby page).
-# PROJECT may be left out when the host has only one.
+# PROJECT may be left out when the host has only one; --host gives the host link.
 set -eu
-service=${1:?usage: ./lobby-link HOST [PROJECT]}
+service=${1:?usage: ./lobby-link HOST [PROJECT|--host]}
 . "$(dirname "$0")/common.sh"
 project=${2:-}
-if [ -z "$project" ]; then
-  set -- "$(projects_dir "$service")"/*/
-  [ $# = 1 ] && [ -d "$1" ] ||
-    { echo "which project? see ./project" >&2; exit 1; }
-  project=$(basename "$1")
+if [ "$project" = --host ]; then
+  form="(progn (require 'niwa-collaboration-host) (niwa-collaboration-host-link))"
+else
+  if [ -z "$project" ]; then
+    set -- "$(projects_dir "$service")"/*/
+    [ $# = 1 ] && [ -d "$1" ] ||
+      { echo "which project? see ./project" >&2; exit 1; }
+    project=$(basename "$1")
+  fi
+  case $project in
+    ''|.*|*[!A-Za-z0-9._-]*) echo "no project $project" >&2; exit 1 ;;
+  esac
+  form="(plist-get (niwa-collaboration-lobby-start \"/projects/$project\") :link-owner)"
 fi
-case $project in
-  ''|.*|*[!A-Za-z0-9._-]*) echo "no project $project" >&2; exit 1 ;;
+link=$("$runtime" exec "niwa-$service" emacsclient -s niwa -e "$form")
+case $link in
+  \"*\") link=${link#\"}; link=${link%\"} ;;
+  *) echo "No owner link returned" >&2; exit 1 ;;
 esac
-link=$("$runtime" exec "niwa-$service" emacsclient -s niwa -e \
-  "(plist-get (niwa-collaboration-lobby-start \"/projects/$project\") :link-owner)" \
-  | tr -d '"')
 printf '%s\n' "$link"
 if command -v qrencode >/dev/null; then qrencode -t ansiutf8 "$link"; fi

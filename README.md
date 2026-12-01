@@ -300,12 +300,62 @@ another service in `compose.yaml` like `public`, with its own volume.
 The server's private host has its own project copy and its own sessions;
 they do not sync with your desktop.
 
+## GitHub event gateway
+
+Each Emacs host can run its own gateway. Use a `NIWA_BRANCH` that contains
+`gateway/` and the dispatcher. To configure `private`, create
+`gateway-credentials/private/` with mode `0700`. Put this in `config.json`
+inside it and substitute your repositories:
+
+```json
+{
+  "inbox": "/var/lib/niwa/inbox",
+  "poll_interval": "30s",
+  "repositories": ["FrauH0lle/niwa.el"],
+  "token_file": "/run/niwa-gateway/token"
+}
+```
+
+Save a fine-grained GitHub PAT as `token` in the same directory, mode `0600`,
+owned by the service user. Grant read-only access to Pull requests, Issues,
+Actions and Contents of the configured repositories. Put neither token in
+`.env` nor in a project. Only `private-gateway` mounts this credential volume,
+read-only. `public-gateway` uses `gateway-credentials/public/` and its own PAT.
+
+Set `COMPOSE_PROFILES=private-gateway` in `.env` (`private-gateway,public-gateway`
+for both), and set `NIWA_GITHUB_OWNER_ID` to your numeric GitHub account ID,
+not your login. `./update` builds the enabled gateway from `src/niwa/gateway/`
+and starts it; `./compose build private-gateway` builds it separately. The Go
+toolchain stays in the gateway's build stage. The gateway and its Emacs host
+run as the same UID and share only their own `*-events` volume at
+`/var/lib/niwa`. Keep that volume across restarts: it contains the inbox,
+gateway checkpoints, and dispatcher records. A successful start writes
+`/var/lib/niwa/inbox/gateway.json`, visible to Emacs even if GitHub polling fails.
+
+To configure a dispatcher model, set `NIWA_DISPATCHER_BACKEND=Dispatcher`
+and put `machine api.anthropic.com login apikey password <API-key>` in
+`/home/niwa/.emacs.d/dispatcher.authinfo` (mode `0600`) in each host using
+that backend. This is Emacs host state, not the gateway PAT or a Codex login.
+Intake does not require the model key. Report starts are **blocked** pending a
+passing host-specific proof that restricted runs cannot read or use the
+interactive `git/HOST` credentials. Neither an assignment nor changing the
+unattended option substitutes for that proof.
+
+To rotate a gateway PAT, replace the `token` file with the new one at mode
+`0600`, run `./compose restart private-gateway` (or `public-gateway`), check
+its heartbeat for a successful poll, and revoke the old PAT. The gateway
+loads credentials on start; the rotation does not reset its inbox or cursors.
+To disable a gateway, stop its service before removing its profile from `.env`.
+
+Treat the output of `./lobby-link private --host` as an owner credential.
+Use `./lobby-link private PROJECT` for a project lobby instead.
+
 ## Running locally
 
 Copy `.env.example` to `.env`, set `HOST_UID` to `id -u`, `TZ` to your IANA
 time zone (e.g. `TZ=Europe/Berlin`) and `NIWA_RELAY_URL=ws://127.0.0.1:7466`,
 run `./update`, add projects and run `~/Projekte/niwa.el/relay/relay`
-alongside. With Docker instead of Podman, delete the `userns_mode` line
+alongside. With Docker instead of Podman, delete the `userns_mode` lines
 from `compose.yaml`. A phone cannot reach `127.0.0.1`; use the desktop
 browser.
 

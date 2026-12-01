@@ -39,9 +39,11 @@ fi
 [ -e compose.refs.yaml ] || echo "services: {}" > compose.refs.yaml
 export COMPOSE_FILE=compose.yaml:compose.refs.yaml
 
-# The hosts are compose's services.  Each serves a directory of projects,
-# <HOST>_PROJECTS in .env.
-hosts() { "$runtime" compose config --services; }
+# Only Emacs services serve projects (<HOST>_PROJECTS in .env).
+hosts() {
+  services_all=$("$runtime" compose config --services) || return
+  printf '%s\n' "$services_all" | sed '/-gateway$/d'
+}
 projects_dir() { # HOST
   eval "printf %s \"\${$(printf %s "$1" | tr a-z- A-Z_)_PROJECTS:-./projects/$1}\""
 }
@@ -59,6 +61,7 @@ prepare_mounts() {
       mkdir -p "refs/$host/$name" "$(projects_dir "$host")/$name/refs"
     done
   for host in $(hosts); do
+    (umask 077; mkdir -p "gateway-credentials/$host")
     [ ! -e "git/$host/config" ] || continue
     mkdir -p "git/$host"
     sed "s/HOST/$host/g" > "git/$host/config" <<'EOF'

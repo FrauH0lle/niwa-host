@@ -40,6 +40,8 @@ LABEL niwa-host.extra-packages="$EXTRA_PACKAGES"
 RUN [ -z "$EXTRA_PACKAGES" ] \
  || { pacman -Syu --noconfirm --needed $EXTRA_PACKAGES && pacman -Scc --noconfirm; }
 
+# Copied into a new events volume regardless of which service starts first.
+RUN install -d -m 0700 -o niwa /var/lib/niwa /var/lib/niwa/inbox
 USER niwa
 # The native Claude Code CLI; niwa keeps it updated from here.  Its
 # login lives on the state volume (CLAUDE_CONFIG_DIR in compose.yaml).

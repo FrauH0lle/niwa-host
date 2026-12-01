@@ -7,8 +7,7 @@
 # --rebuild also rebuilds the image, for Emacs or ELPA dependency changes.
 # Even unchanged sources need an offline migration check.  Migration failures
 # leave the hosts stopped, with the migrator's original-session backups intact.
-# Fetching and building happen before the hosts stop, so a network or build
-# failure leaves them running the old code.
+# Fetching and building the Emacs image happen before the hosts stop.
 set -eu
 . "$(dirname "$0")/common.sh"
 # Serialize manual updates and the nightly timer, including source changes
@@ -130,6 +129,13 @@ userns=
 "$runtime" run --rm --network none $userns -v "$PWD/src:/src" \
   --entrypoint emacs "$image" --batch -l /opt/compile.el
 prepare_mounts
+
+# Gateway build context is the deployment checkout just installed above.
+for service in $services; do
+  case ,${COMPOSE_PROFILES:-}, in
+    *,"$service-gateway",*|*,\*,*) "$runtime" compose build "$service-gateway" ;;
+  esac
+done
 
 # Use each service's image, dependencies, user and project mounts, but never
 # its daemon entrypoint.  compile.el here only sets up the load path: the
