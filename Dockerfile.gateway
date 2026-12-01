@@ -8,4 +8,7 @@ ARG HOST_UID=1000
 RUN install -d -m 0700 -o "$HOST_UID" /var/lib/niwa /var/lib/niwa/inbox
 COPY --from=build /niwa-gateway /usr/local/bin/niwa-gateway
 USER $HOST_UID
-ENTRYPOINT ["niwa-gateway", "-config", "/run/niwa-gateway/config.json"]
+# Create socket parents on the mounted volume, including existing volumes.
+ENTRYPOINT ["/bin/sh", "-ec", \
+  "mkdir -p -m 0700 /var/lib/niwa/model /var/lib/niwa/forge; exec niwa-gateway -config /run/niwa-gateway/config.json \"$@\"", \
+  "niwa-gateway"]

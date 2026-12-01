@@ -114,6 +114,7 @@
 (when (require 'niwa-dispatcher nil t)
   ;; No host-specific proof has certified this deployment for report starts.
   (setq-default niwa-dispatcher-unattended nil)
+  (setq-default niwa-dispatcher-dedicated-execution-host t)
   (with-eval-after-load 'niwa-dispatcher-support
     (advice-add 'niwa-dispatcher-check-launch :before-while #'ignore))
   (with-eval-after-load 'niwa-workspace-schedule

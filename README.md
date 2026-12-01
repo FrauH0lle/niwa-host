@@ -350,6 +350,56 @@ To disable a gateway, stop its service before removing its profile from `.env`.
 Treat the output of `./lobby-link private --host` as an owner credential.
 Use `./lobby-link private PROJECT` for a project lobby instead.
 
+### Model broker on the server
+
+With a `NIWA_BRANCH` that includes the model broker, add this top-level field
+to the gateway's `config.json`:
+
+```json
+"broker": {
+  "socket": "/var/lib/niwa/model/anthropic.sock",
+  "isolation": "container",
+  "model_key_file": "/run/niwa-gateway/anthropic-key",
+  "max_run_tokens": 2000000,
+  "host_cap_tokens": 10000000
+}
+```
+
+Save a scoped Anthropic API key as `anthropic-key` next to `token`, owned by
+the service user and mode `0600`. Only the gateway mounts this directory;
+never put the key in `.env`, Emacs state, or the shared events volume. Choose
+the per-run and rolling 24-hour host caps in weighted tokens, and set a
+provider-side spend limit as the backstop. On a desktop, use a separate OS
+user or container for the gateway; running both processes as the desktop
+user does not isolate the key.
+
+Run `./update` to build and start the enabled gateway. On its host's events
+volume it creates the socket directories, `grants/`, and `grants-status/`
+as the UID shared with Emacs. Emacs publishes grants; the gateway writes
+status and keeps its spend ledger in `inbox/.gateway/`. Keep the events volume
+across restarts. A restricted adapter receives only the model socket; tool
+sandboxes must not receive it or the grant and accounting directories.
+
+With both services running, verify the key is readable in the gateway but
+not mounted in Emacs, and that an unknown nonce is refused with HTTP `403`.
+This check sends no billable request. Use `public` instead for that host:
+
+```sh
+./compose exec -T private-gateway test -r /run/niwa-gateway/anthropic-key &&
+./compose exec -T private sh -ec '
+  test ! -e /run/niwa-gateway
+  code=$(curl -sS --max-time 5 --noproxy "*" -o /dev/null -w "%{http_code}" \
+    --unix-socket /var/lib/niwa/model/anthropic.sock \
+    -H "X-Niwa-Run: unknown-smoke-nonce" -d "{}" http://localhost/v1/messages)
+  test "$code" = 403
+'
+```
+
+For GitHub App provisioning, see [GitHub App setup and readiness](https://github.com/FrauH0lle/niwa.el/blob/master/gateway/README.md#github-app-setup-and-readiness).
+Keep the App PEM in the same gateway-only credential directory, mode `0600`.
+The forge route in that gateway is test-only. Its separate socket directory
+(`/var/lib/niwa/forge`) is for the host, never an adapter or run sandbox.
+
 ## Running locally
 
 Copy `.env.example` to `.env`, set `HOST_UID` to `id -u`, `TZ` to your IANA

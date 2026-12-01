@@ -11,6 +11,12 @@ cd "$tmp"
 export CONTAINER=podman COMPOSE_PROFILES=
 test "$(./compose config --services)" = 'private
 public'
+for host in private public; do
+    export COMPOSE_PROFILES=$host-gateway
+    test "$(./compose config --services)" = "private
+public
+$host-gateway"
+done
 export COMPOSE_PROFILES=private-gateway,public-gateway
 ./compose config > resolved.yaml
 ./compose --dry-run up -d --no-build
