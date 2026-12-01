@@ -400,6 +400,44 @@ Keep the App PEM in the same gateway-only credential directory, mode `0600`.
 The forge route in that gateway is test-only. Its separate socket directory
 (`/var/lib/niwa/forge`) is for the host, never an adapter or run sandbox.
 
+### Owner devices
+
+With a build that supports owner devices, add `owner_devices` inside `broker`
+in the gateway's `config.json` (with `"isolation": "container"`):
+
+```json
+"owner_devices": {
+  "socket": "/var/lib/niwa/owner-device.sock",
+  "admin_socket": "/var/lib/niwa-owner-devices/admin.sock",
+  "state_dir": "/var/lib/niwa-owner-devices"
+}
+```
+
+Rebuild and restart the gateway and Emacs services with `./update`. The shared
+socket carries public keys and proofs. Only the gateway mounts the device
+registry and its admin socket; never mount them in Emacs or a restricted run.
+Keep the `*-owner-devices` volume across restarts. Use an updated relay build
+so its viewer has the **Owner devices** panel.
+
+From the server shell, with `qrencode` installed, enroll the first device:
+
+```sh
+./compose owner-devices private code
+# On the viewer's host owner link, paste the words (or scan the QR and paste).
+./compose owner-devices private list
+# Compare the entire pending fingerprint with the viewer before activating it.
+./compose owner-devices private activate FINGERPRINT
+```
+
+Keep the code in the server terminal and the viewer's enrollment field, not
+in Emacs or a chat. Use `public` instead of `private` for that gateway. To add
+another device, request enrollment in its viewer, then open **Owner devices**
+on an enrolled viewer. Compare the fingerprints on both screens and tap add
+only for the matching fingerprint. Remove a lost device from another enrolled
+viewer, or run `./compose owner-devices private remove FINGERPRINT`. When no
+enrolled device is still usable, repeat the shell enrollment and remove the
+lost keys; generating a code does not revoke them.
+
 ## Running locally
 
 Copy `.env.example` to `.env`, set `HOST_UID` to `id -u`, `TZ` to your IANA

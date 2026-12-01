@@ -9,6 +9,7 @@
 #   ./project clone HOST NAME URL a repository the model works in
 #   ./project ref HOST NAME URL a read-only reference repo for a project
 #   ./lobby-link HOST [NAME|--host]  print a project or host owner link
+#   ./compose owner-devices HOST code|list|activate|remove [FINGERPRINT]
 #   ./attach HOST               open a terminal frame on that daemon
 #
 # compose.refs.yaml, written by ./project, adds the projects' reference
@@ -41,6 +42,7 @@ x-host: &host
     # The host's git configuration, wherever profile.sh points a command's
     # XDG_CONFIG_HOME.
     GIT_CONFIG_GLOBAL: /home/niwa/.config/git/config
+    NIWA_OWNER_DEVICE_SOCKET: /var/lib/niwa/owner-device.sock
 
 x-gateway: &gateway
   image: localhost/niwa-gateway:latest
@@ -96,6 +98,7 @@ services:
     volumes:
       - private-events:/var/lib/niwa
       - ./gateway-credentials/private:/run/niwa-gateway:ro
+      - private-owner-devices:/var/lib/niwa-owner-devices
 
   public-gateway:
     <<: *gateway
@@ -103,6 +106,7 @@ services:
     volumes:
       - public-events:/var/lib/niwa
       - ./gateway-credentials/public:/run/niwa-gateway:ro
+      - public-owner-devices:/var/lib/niwa-owner-devices
 
 volumes:
   # Codex login, eln-cache and niwa's user state, one per service.  The
@@ -123,3 +127,8 @@ volumes:
     name: niwa-host_private-events
   public-events:
     name: niwa-host_public-events
+  # Never mount these in an Emacs service: they own device trust and its CLI.
+  private-owner-devices:
+    name: niwa-host_private-owner-devices
+  public-owner-devices:
+    name: niwa-host_public-owner-devices

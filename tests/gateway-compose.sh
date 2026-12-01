@@ -30,16 +30,29 @@ with open("resolved.yaml") as config:
 for host in ("private", "public"):
     events = f"{host}-events:/var/lib/niwa"
     credentials = f"./gateway-credentials/{host}:/run/niwa-gateway:ro"
+    devices = f"{host}-owner-devices:/var/lib/niwa-owner-devices"
     emacs, gateway = services[host], services[f"{host}-gateway"]
     assert events in emacs["volumes"] and events in gateway["volumes"]
     assert not any("gateway-credentials" in mount for mount in emacs["volumes"])
-    assert gateway["volumes"] == [events, credentials]
+    assert not any("owner-devices" in mount for mount in emacs["volumes"])
+    assert emacs["environment"]["NIWA_OWNER_DEVICE_SOCKET"] == "/var/lib/niwa/owner-device.sock"
+    assert gateway["volumes"] == [events, credentials, devices]
     assert gateway["build"]["context"].endswith("src/niwa/gateway")
     assert "env_file" not in gateway and "environment" not in gateway
 PY
 
 cat > runtime <<'SH'
 #!/bin/sh
+if test "$1 $2 $3 $4 $5 $6" = 'compose exec -T private-gateway niwa-gateway -owner-devices'; then
+  test "$8 $9" = '-owner-device-socket /var/lib/niwa-owner-devices/admin.sock' || exit 4
+  case $7 in
+    code) printf '%s\n' 'ashbank ashhill' ;;
+    list) printf '%s\n' 'active AABB-CCDD' ;;
+    activate|remove) test "${10} ${11}" = '-fingerprint AABB-CCDD' ;;
+    *) exit 5 ;;
+  esac
+  exit
+fi
 test "$1 $2 $3 $4 $5 $6" = 'exec niwa-private emacsclient -s niwa -e' || exit 2
 case $7 in
   "(progn (require 'niwa-collaboration-host) (niwa-collaboration-host-link))")
@@ -51,6 +64,20 @@ esac
 SH
 chmod +x runtime
 export CONTAINER=./runtime
+cat > qrencode <<'SH'
+#!/bin/sh
+test "$1 $2" = '-t ansiutf8' || exit 6
+test "$(cat)" = 'ashbank ashhill' || exit 7
+printf '%s\n' 'QR from stdin'
+SH
+chmod +x qrencode
+export PATH="$PWD:$PATH"
+test "$(./compose owner-devices private code)" = 'ashbank ashhill
+QR from stdin'
+test "$(./compose owner-devices private list)" = 'active AABB-CCDD'
+./compose owner-devices private activate AABB-CCDD
+./compose owner-devices private remove AABB-CCDD
+if ./compose owner-devices private code extra; then exit 1; fi
 mkdir -p projects/private/one
 test "$(./lobby-link private --host | head -n 1)" = https://example.test/host
 test "$(./lobby-link private one | head -n 1)" = https://example.test/project

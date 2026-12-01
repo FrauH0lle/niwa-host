@@ -1,7 +1,32 @@
 #!/bin/sh
 # Run compose with the runtime and environment the other scripts use:
 #   ./compose ps    ./compose logs private    ./compose stop
+#   ./compose owner-devices HOST code|list|activate|remove [FINGERPRINT]
 set -eu
 . "$(dirname "$0")/common.sh"
+if [ "${1:-}" = owner-devices ]; then
+  usage() {
+    echo 'Usage: ./compose owner-devices HOST code|list|activate|remove [FINGERPRINT]' >&2
+    exit 2
+  }
+  host=${2:-}
+  case $host in ''|-*|*[!a-z0-9-]*) usage ;; esac
+  action=${3:-}
+  case $action in
+    code|list) [ "$#" -eq 3 ] || usage; shift 3 ;;
+    activate|remove) [ "$#" -eq 4 ] || usage; shift 3; set -- -fingerprint "$1" ;;
+    *) usage ;;
+  esac
+  set -- "$runtime" compose exec -T "$host-gateway" niwa-gateway -owner-devices "$action" \
+    -owner-device-socket /var/lib/niwa-owner-devices/admin.sock "$@"
+  if [ "$action" = code ]; then
+    command -v qrencode >/dev/null || { echo 'Install qrencode on the server to display the enrollment QR.' >&2; exit 1; }
+    code=$("$@")
+    printf '%s\n' "$code"
+    printf '%s' "$code" | qrencode -t ansiutf8
+    exit
+  fi
+  exec "$@"
+fi
 prepare_mounts
 exec "$runtime" compose "$@"
