@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp compose common.sh compose.yaml lobby-link .env.example "$tmp"
+cp compose common.sh compose*.yaml lobby-link .env.example "$tmp"
 cp .env.example "$tmp/.env"
 cd "$tmp"
 
@@ -39,6 +39,43 @@ for host in ("private", "public"):
     assert gateway["volumes"] == [events, credentials, devices]
     assert gateway["build"]["context"].endswith("src/niwa/gateway")
     assert "env_file" not in gateway and "environment" not in gateway
+PY
+
+export NIWA_STACK=always-on-test COMPOSE_PROFILES=
+test "$(./compose config --services)" = 'always-on-test'
+export COMPOSE_PROFILES=always-on-test-gateway
+test "$(./compose config --services)" = 'always-on-test
+always-on-test-gateway'
+./compose config > staging.yaml
+./compose --dry-run up -d --no-build
+unset NIWA_STACK
+
+python3 - <<'PY'
+import yaml
+with open("staging.yaml") as config:
+    staging = yaml.safe_load(config)
+host, gateway = (staging["services"][name] for name in
+                 ("always-on-test", "always-on-test-gateway"))
+assert host["container_name"] == "niwa-always-on-test"
+assert gateway["container_name"] == "niwa-always-on-test-gateway"
+assert host["image"] == "localhost/niwa-host-always-on-test:latest"
+assert gateway["image"] == "localhost/niwa-gateway-always-on-test:latest"
+assert set(host["volumes"]) == {
+    "./projects/always-on-test:/projects", "state:/home/niwa/.emacs.d",
+    "tools:/home/niwa/tools", "events:/var/lib/niwa",
+    "./init.el:/home/niwa/.emacs.d/init.el:ro",
+    "./git/always-on-test:/home/niwa/.config/git:ro",
+    "./profile.sh:/etc/profile.d/niwa-project.sh:ro",
+}
+assert gateway["volumes"] == [
+    "events:/var/lib/niwa", "./gateway-credentials/always-on-test:/run/niwa-gateway:ro",
+    "owner-devices:/var/lib/niwa-owner-devices",
+]
+assert gateway["build"]["context"].endswith("src/niwa/gateway")
+assert "env_file" not in gateway and "environment" not in gateway
+assert {key: value["name"] for key, value in staging["volumes"].items()} == {
+    key: f"niwa-host_always-on-test-{key}" for key in ("state", "tools", "events", "owner-devices")
+}
 PY
 
 cat > runtime <<'SH'

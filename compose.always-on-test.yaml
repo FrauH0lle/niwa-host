@@ -1,0 +1,55 @@
+# Use only from a separate staging checkout (see docs/always-on-live-test.md).
+x-podman:
+  in_pod: false
+
+services:
+  always-on-test:
+    image: localhost/niwa-host-always-on-test:latest
+    pull_policy: never
+    container_name: niwa-always-on-test
+    hostname: niwa-always-on-test
+    network_mode: host
+    userns_mode: keep-id
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: .env
+    environment:
+      CLAUDE_CONFIG_DIR: /home/niwa/.emacs.d/claude
+      GIT_CONFIG_GLOBAL: /home/niwa/.config/git/config
+      NIWA_OWNER_DEVICE_SOCKET: /var/lib/niwa/owner-device.sock
+    volumes:
+      - ${ALWAYS_ON_TEST_PROJECTS:-./projects/always-on-test}:/projects
+      - state:/home/niwa/.emacs.d
+      - tools:/home/niwa/tools
+      - events:/var/lib/niwa
+      - ./init.el:/home/niwa/.emacs.d/init.el:ro
+      - ./git/always-on-test:/home/niwa/.config/git:ro
+      - ./profile.sh:/etc/profile.d/niwa-project.sh:ro
+
+  always-on-test-gateway:
+    image: localhost/niwa-gateway-always-on-test:latest
+    container_name: niwa-always-on-test-gateway
+    build:
+      context: ./src/niwa/gateway
+      dockerfile: ../../../Dockerfile.gateway
+      args:
+        HOST_UID: ${HOST_UID:-1000}
+    profiles: [always-on-test-gateway]
+    userns_mode: keep-id
+    user: ${HOST_UID:-1000}
+    restart: unless-stopped
+    read_only: true
+    volumes:
+      - events:/var/lib/niwa
+      - ./gateway-credentials/always-on-test:/run/niwa-gateway:ro
+      - owner-devices:/var/lib/niwa-owner-devices
+
+volumes:
+  state:
+    name: niwa-host_always-on-test-state
+  tools:
+    name: niwa-host_always-on-test-tools
+  events:
+    name: niwa-host_always-on-test-events
+  owner-devices:
+    name: niwa-host_always-on-test-owner-devices

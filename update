@@ -1,6 +1,6 @@
 #!/bin/sh
-# Bring src/niwa and src/gptel to their branch tips, migrate persisted state
-# while the hosts are stopped, then start the hosts again.
+# Prepare the sources (a pinned Niwa commit in staging), migrate persisted
+# state while the hosts are stopped, then start the hosts again.
 #
 # Refuses while any host is running a turn, so it is safe to run nightly
 # (./setup installs a timer for that).  --force overrides that busy check;
@@ -58,7 +58,22 @@ revisions() {
 }
 
 mkdir -p src
+if [ "${NIWA_STACK:-}" = always-on-test ]; then
+  case ${NIWA_COMMIT:-} in
+    ''|*[!0-9a-f]*) echo 'Set NIWA_COMMIT to a full commit SHA in .env' >&2; exit 1 ;;
+  esac
+  [ "${#NIWA_COMMIT}" = 40 ] || { echo 'NIWA_COMMIT must be 40 hex digits' >&2; exit 1; }
+  [ -d src/niwa/.git ] || git clone -q --no-checkout --branch "$NIWA_BRANCH" "$NIWA_REPO" src/niwa
+fi
 niwa_rev=$(fetch src/niwa "$NIWA_REPO" "$NIWA_BRANCH")
+if [ "${NIWA_STACK:-}" = always-on-test ]; then
+  if [ "$(git -C src/niwa cat-file -t "$NIWA_COMMIT")" != commit ] ||
+     ! git -C src/niwa merge-base --is-ancestor "$NIWA_COMMIT" "$niwa_rev"; then
+    echo "NIWA_COMMIT is not a commit reachable from the fetched $NIWA_BRANCH" >&2
+    exit 1
+  fi
+  niwa_rev=$NIWA_COMMIT
+fi
 gptel_rev=$(fetch src/gptel "$GPTEL_REPO" "$GPTEL_BRANCH")
 
 # Built here rather than by compose, with host networking like the hosts
@@ -68,6 +83,7 @@ gptel_rev=$(fetch src/gptel "$GPTEL_REPO" "$GPTEL_BRANCH")
 # built from rebuilds it too.  Running hosts keep their image until they
 # are recreated.
 image=localhost/niwa-host:latest
+[ "${NIWA_STACK:-}" != always-on-test ] || image=localhost/niwa-host-always-on-test:base
 extra=${EXTRA_PACKAGES:-}
 kit=$(cat Dockerfile install.el compile.el entrypoint.sh | sha256sum | cut -c1-16)
 if [ -n "$rebuild" ] \
@@ -122,12 +138,23 @@ else
   echo "         $(git -C src/gptel log -1 --format='gptel %h %s')"
 fi
 
-# The only writer of src/: one container, outside both trust boundaries,
-# with no network.  keep-id leaves the bytecode owned by this user.
-userns=
-[ "$runtime" != podman ] || userns=--userns=keep-id
-"$runtime" run --rm --network none $userns -v "$PWD/src:/src" \
-  --entrypoint emacs "$image" --batch -l /opt/compile.el
+# Compile without network. Production mounts the output; staging bakes it
+# into its own image so it cannot load from a checkout that moves underneath it.
+if [ "${NIWA_STACK:-}" = always-on-test ]; then
+  (
+    context=$(mktemp -d "$PWD/src/.image.XXXXXX")
+    trap 'rm -rf "$context"' 0
+    git -C src/gptel archive --prefix=gptel/ -o "$context/gptel.tar" HEAD
+    git -C src/niwa archive --prefix=niwa/ -o "$context/niwa.tar" "$niwa_rev"
+    "$runtime" build --network none -f Dockerfile.always-on-test \
+      --build-arg NIWA_COMMIT="$niwa_rev" -t localhost/niwa-host-always-on-test:latest "$context"
+  )
+else
+  userns=
+  [ "$runtime" != podman ] || userns=--userns=keep-id
+  "$runtime" run --rm --network none $userns -v "$PWD/src:/src" \
+    --entrypoint emacs "$image" --batch -l /opt/compile.el
+fi
 prepare_mounts
 
 # Gateway build context is the deployment checkout just installed above.

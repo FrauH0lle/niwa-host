@@ -1,0 +1,5 @@
+FROM localhost/niwa-host-always-on-test:base
+ARG NIWA_COMMIT
+LABEL org.opencontainers.image.revision="$NIWA_COMMIT"
+ADD --chown=niwa:niwa gptel.tar niwa.tar /src/
+RUN emacs --batch -l /opt/compile.el

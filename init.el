@@ -215,6 +215,8 @@
 ;;; Lobby
 
 (require 'niwa-collaboration-lobby)
+(with-eval-after-load 'niwa-collaboration-host
+  (setq niwa-collaboration-host-projects-root "/projects"))
 
 ;; Full links, the ones passed to colleagues, get the same skills and
 ;; commands as owner links; unsafe commands stay refused for both.

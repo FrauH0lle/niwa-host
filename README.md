@@ -10,6 +10,9 @@ holder run commands inside that container, which sees all of the host's
 projects. So the public host never sees the private projects or your private
 Codex login. Each host has its own state volume and login.
 
+For live testing, use the separate [always-on test stack](docs/always-on-live-test.md).
+It does not replace or restart either host.
+
 The scripts use Podman when it is installed and Docker otherwise; set
 `CONTAINER=docker` to choose explicitly.
 
@@ -369,9 +372,11 @@ Save a scoped Anthropic API key as `anthropic-key` next to `token`, owned by
 the service user and mode `0600`. Only the gateway mounts this directory;
 never put the key in `.env`, Emacs state, or the shared events volume. Choose
 the per-run and rolling 24-hour host caps in weighted tokens, and set a
-provider-side spend limit as the backstop. On a desktop, use a separate OS
-user or container for the gateway; running both processes as the desktop
-user does not isolate the key.
+provider-side spend limit as the backstop. On a desktop, running the
+gateway as the same user is an accepted low-friction option (B1(b)); it
+does not hide the key from other processes running as that user. Check that
+your Niwa build accepts `same_user` before choosing it. The server still
+keeps the gateway credentials out of the Emacs container.
 
 Run `./update` to build and start the enabled gateway. On its host's events
 volume it creates the socket directories, `grants/`, and `grants-status/`

@@ -37,7 +37,13 @@ fi
 # Every compose call, the scripts' own and the systemd units', sees the
 # projects' reference mounts too.
 [ -e compose.refs.yaml ] || echo "services: {}" > compose.refs.yaml
-export COMPOSE_FILE=compose.yaml:compose.refs.yaml
+case ${NIWA_STACK:-} in
+  '') export COMPOSE_FILE=compose.yaml:compose.refs.yaml ;;
+  always-on-test)
+    export COMPOSE_PROJECT_NAME=niwa-host-always-on-test
+    export COMPOSE_FILE=compose.always-on-test.yaml:compose.refs.yaml ;;
+  *) echo "Unknown NIWA_STACK: $NIWA_STACK" >&2; exit 1 ;;
+esac
 
 # Only Emacs services serve projects (<HOST>_PROJECTS in .env).
 hosts() {
