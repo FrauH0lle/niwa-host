@@ -115,12 +115,6 @@
   ;; No host-specific proof has certified this deployment for report starts.
   (setq-default niwa-dispatcher-unattended nil)
   (setq-default niwa-dispatcher-dedicated-execution-host t)
-  (with-eval-after-load 'niwa-dispatcher-support
-    (advice-add 'niwa-dispatcher-check-launch :before-while #'ignore))
-  (with-eval-after-load 'niwa-workspace-schedule
-    (advice-add 'niwa-workspace-schedule-launch-event :before
-                (lambda (&rest _)
-                  (user-error "Host report starts are blocked: git credential denial is not proven"))))
   (setopt niwa-dispatcher-inbox-directory "/var/lib/niwa/inbox")
   (when-let* ((owner (getenv "NIWA_GITHUB_OWNER_ID"))
               ((not (string-empty-p owner))))

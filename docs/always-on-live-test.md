@@ -22,7 +22,7 @@ a second copy):
 ```dotenv
 NIWA_STACK=always-on-test
 NIWA_BRANCH=always-on/integration
-NIWA_COMMIT=eb2d315dfc09c1bd6ba1d8952b226c40c9822b0c
+NIWA_COMMIT=9b62a5fa0edec703ca141b7b1cf78712da89d2a4
 ```
 
 Set `HOST_UID` to `id -u` and `TZ` to your IANA zone. Set `NIWA_RELAY_URL`
@@ -33,7 +33,7 @@ and in staging `.env` as `NIWA_RELAY_HOST_TOKEN`. Use a separate relay
 instance/identity if the production relay is not already compatible; don't
 upgrade or rotate production for this test. For push, the test relay needs a
 persistent private `-vapid-key-file` and HTTPS on its viewer origin (see the
-[relay guide](https://github.com/FrauH0lle/niwa.el/blob/eb2d315dfc09c1bd6ba1d8952b226c40c9822b0c/relay/README.md)).
+[relay guide](https://github.com/FrauH0lle/niwa.el/blob/9b62a5fa0edec703ca141b7b1cf78712da89d2a4/relay/README.md)).
 The host and project owner links are generated credentials; don't copy them
 to tickets or share them with testers who shouldn't control this host.
 
@@ -137,18 +137,23 @@ GitHub-hosted runner; no secrets, writes, or `pull_request_target`.
      < /path/to/private-dispatcher.authinfo
    ```
 
-3. **Launch gate (A28).** This checkout permits intake, not report starts.
-   Before adding live launch authority, record the host-specific restricted
-   read/use proof on this deployed pair with dummy credentials. Require
-   denials across Bash, fresh/sandbox Eval, native Read/Grep/Glob, resource
-   addresses and child agents, and no indirect SSH agent, helper, or network
-   push. Verify the gateway PAT is absent from Emacs and the dispatcher
-   authinfo is denied in restricted runs. There is no live proof in this
-   branch. If it is missing or fails, stop at intake. Only after a passing
-   proof, in the **deployed staging copy** of `init.el`, remove the two
-   report-blocking advice forms (`niwa-dispatcher-check-launch` and
-   `niwa-workspace-schedule-launch-event`), leaving unattended off, and
-   restart `always-on-test`. Never edit the regular installation's init.
+3. **Launch gate (A28).** Niwa blocks unattended report starts until this
+   host has a fresh, passing credential-denial proof; inbox intake keeps
+   running. On the deployed host, run the proof inside the running daemon:
+
+   ```sh
+   ./compose exec -T always-on-test emacsclient -s niwa \
+     -e '(niwa-dispatcher-prove-host-credentials)'
+   ```
+
+   It runs the real restricted read paths (Bash, fresh/sandbox Eval, native
+   Read/Grep/Glob, resource addresses, child agents) against every configured
+   credential path (add extra ones with
+   `niwa-dispatcher-extra-credential-paths`) and offline indirect-use checks,
+   then records a dated proof keyed to the loaded niwa sources and config.
+   A failed, missing or stale proof keeps starts blocked with one notice; fix
+   the reported path and rerun. Re-run it after every image update or config
+   change. Leave unattended off until it passes.
 
 4. At the end of staging `init.el`, add a pilot preset with no inherited
    tools and point the interactive default at the staging API backend.
