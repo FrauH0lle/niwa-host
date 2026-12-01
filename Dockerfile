@@ -15,7 +15,7 @@ FROM docker.io/library/archlinux:latest
 # compile native code on install; its sudo grants niwa nothing.
 RUN pacman -Syu --noconfirm --needed emacs-nox git openssh ripgrep nodejs npm \
       bash ca-certificates curl util-linux diffutils python uv bubblewrap \
-      poppler imagemagick base-devel unzip \
+      poppler imagemagick base-devel unzip tzdata \
  && pacman -Scc --noconfirm
 
 # Your uid (HOST_UID in .env), so the projects and src/ stay yours.  The

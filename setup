@@ -2,7 +2,7 @@
 # Prepare an Ubuntu or Debian machine, VM or LXC container for the hosts.
 # Run as root from this folder inside the user's home; ./deploy does that.
 # Safe to repeat: it installs rootless Podman, gives the folder to the
-# user (niwa unless NIWA_USER says otherwise), asks for the relay
+# user (niwa unless NIWA_USER says otherwise), asks for the zone and relay
 # once, starts the hosts and installs the boot start and nightly update.
 set -eu
 [ "$(id -u)" = 0 ] || { echo "run setup as root" >&2; exit 1; }
@@ -12,7 +12,7 @@ user=${NIWA_USER:-niwa}
 echo "== Packages"
 apt-get update -q
 DEBIAN_FRONTEND=noninteractive apt-get install -qy \
-  podman podman-compose uidmap fuse-overlayfs git qrencode
+  podman podman-compose uidmap fuse-overlayfs git qrencode tzdata
 
 echo "== User $user"
 id -u "$user" >/dev/null 2>&1 || useradd -m -s /bin/bash "$user"
@@ -79,6 +79,27 @@ set_env() { # KEY VALUE
 }
 set_env HOST_UID "$uid"
 get_env() { (set -a; . ./.env; eval "printf %s \"\${$1:-}\""); }
+# Ignore an inherited TZ and preserve trailing newlines for validation.
+zone=$(unset TZ; get_env TZ && printf .)
+zone=${zone%.}
+if [ -z "$zone" ] && [ -t 0 ]; then
+  printf 'Owner time zone (e.g. Europe/Berlin): '
+  read -r zone || zone=
+fi
+if [ -z "$zone" ]; then
+  echo "set TZ in $PWD/.env to your IANA time zone (e.g. Europe/Berlin)" >&2
+  exit 1
+fi
+# Use tzdata's names and aliases, not paths or POSIX TZ expressions.
+if ! ZONE="$zone" awk '
+  $1 == "Z" && $2 == ENVIRON["ZONE"] { found = 1 }
+  $1 == "L" && $3 == ENVIRON["ZONE"] { found = 1 }
+  END { exit !found }
+' /usr/share/zoneinfo/tzdata.zi || [ ! -f "/usr/share/zoneinfo/$zone" ]; then
+  echo "unknown IANA time zone '$zone'; set TZ in $PWD/.env" >&2
+  exit 1
+fi
+set_env TZ "$zone"
 if [ -z "$(get_env NIWA_RELAY_HOST_TOKEN)" ]; then
   [ -t 0 ] || { echo "set the relay URL and token in $PWD/.env" >&2; exit 1; }
   url=$(get_env NIWA_RELAY_URL)

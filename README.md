@@ -54,8 +54,9 @@ key only.
    - installs Podman and podman-compose, and creates the user `niwa`
      (with root's ssh keys) that owns the folder and runs the hosts
      rootless;
-   - asks once for the relay URL (`wss://niwa.skadonk.me`) and the host
-     token from `~/.emacs.d/site-lisp/config.el`, and writes `.env`;
+   - asks once for the owner's IANA time zone (e.g. `Europe/Berlin`), the
+     relay URL (`wss://niwa.skadonk.me`) and the host token from
+     `~/.emacs.d/site-lisp/config.el`, and writes `.env`;
    - clones niwa and gptel, builds the image (5-10 minutes) and starts
      both hosts;
    - installs user systemd units that start the hosts on boot and run
@@ -63,6 +64,11 @@ key only.
 
    Run `./deploy` again whenever these files change; the server keeps its
    `.env`, `src/` and `projects/`.
+
+   Both containers use `TZ` from `.env` for schedules. Setup rejects names
+   unknown to tzdata. For unattended setup, set `TZ=Europe/Berlin` (or your
+   own IANA zone) in the server's `.env` first. To change it, edit `.env`
+   and re-run `./setup` to validate it and recreate the containers.
 
 4. Log in to Codex, once per host (`ssh root@192.0.2.10` or
    `ssh niwa@192.0.2.10`, then `cd /home/niwa/niwa-host`):
@@ -296,11 +302,12 @@ they do not sync with your desktop.
 
 ## Running locally
 
-Copy `.env.example` to `.env`, set `HOST_UID` to `id -u` and
-`NIWA_RELAY_URL=ws://127.0.0.1:7466`, run `./update`, add projects and
-run `~/Projekte/niwa.el/relay/relay` alongside. With Docker instead of
-Podman, delete the `userns_mode` line from `compose.yaml`. A phone cannot
-reach `127.0.0.1`; use the desktop browser.
+Copy `.env.example` to `.env`, set `HOST_UID` to `id -u`, `TZ` to your IANA
+time zone (e.g. `TZ=Europe/Berlin`) and `NIWA_RELAY_URL=ws://127.0.0.1:7466`,
+run `./update`, add projects and run `~/Projekte/niwa.el/relay/relay`
+alongside. With Docker instead of Podman, delete the `userns_mode` line
+from `compose.yaml`. A phone cannot reach `127.0.0.1`; use the desktop
+browser.
 
 ## Updating
 
