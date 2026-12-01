@@ -51,30 +51,37 @@
                 (or +gptel-codex-session-id
                     (setq +gptel-codex-session-id (org-id-uuid))))))))
 
-(setq gptel-model 'gpt-6.1-sol
+(setq gptel-model 'gpt-6.2-sol
       gptel-backend
       (gptel-make-openai-oauth "Codex"
         :header #'+gptel--codex-header
-        :models '((gpt-6-astra
+        :models '((gpt-6.2-astra
                    :description "The very best model for coding and agentic tasks"
                    :capabilities (media tool-use json url responses-api)
                    :reasoning-effort (member low medium high xhigh max)
                    :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp")
-                   :context-window 258 :input-cost 10 :output-cost 50
-                   :cutoff-date "2026-04")
-                  (gpt-6.1-sol
+                   :context-window 272 :input-cost 8 :output-cost 40
+                   :cutoff-date "2026-05")
+                  (gpt-6.2-sol
                    :description "The best model for coding and agentic tasks"
                    :capabilities (media tool-use json url responses-api)
-                   :reasoning-effort (member none low medium high xhigh max)
+                   :reasoning-effort (member low medium high xhigh max)
                    :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp")
-                   :context-window 258 :input-cost 2 :output-cost 10
-                   :cutoff-date "2026-04")
+                   :context-window 500 :input-cost 2 :output-cost 10
+                   :cutoff-date "2026-06")
+                  (gpt-6.1-terra
+                   :description "Efficient visual reasoning, computer use, and writing"
+                   :capabilities (media tool-use json url responses-api)
+                   :reasoning-effort (member low medium high xhigh max)
+                   :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp")
+                   :context-window 500 :input-cost 1 :output-cost 5
+                   :cutoff-date "2026-06")
                   (gpt-6-luna
-                   :description "Fastest, cheapest version of GPT-5.6"
+                   :description "Fastest, cheapest version of GPT-6"
                    :capabilities (media tool-use json url responses-api)
                    :reasoning-effort (member none low medium high xhigh max)
                    :mime-types ("image/jpeg" "image/png" "image/gif" "image/webp")
-                   :context-window 258 :input-cost 0.1 :output-cost 0.5
+                   :context-window 272 :input-cost 0.1 :output-cost 0.5
                    :cutoff-date "2026-05"))))
 
 
@@ -134,15 +141,15 @@
 ;; Struct setters must be available when the preset body is expanded.
 (require 'gptel-request)
 (niwa-define-preset niwa-gpt6
-    :description "GPT-6: Sol lead and workers, Astra review, Luna exploration"
+    :description "GPT-6: 6.2 Sol lead/workers, 6.2 Astra review, Luna exploration"
     :parents (niwa-implement)
     :backend "Codex"
-    :model 'gpt-6.1-sol
+    :model 'gpt-6.2-sol
     :reasoning-effort 'high
     :model-tiers
     ((fast :provider "Codex:gpt-6-luna" :effort xhigh)
-     (balanced :provider "Codex:gpt-6.1-sol" :effort high)
-     (strong :provider "Codex:gpt-6-astra" :effort high))
+     (balanced :provider "Codex:gpt-6.2-sol" :effort high)
+     (strong :provider "Codex:gpt-6.2-astra" :effort high))
     :model-workloads
     ((planning :tier balanced :effort xhigh)
      (plan-implementation :tier balanced)
@@ -153,7 +160,8 @@
      (reviewer :tier strong)
      (naming :tier fast :effort none)
      (guardian :tier balanced :effort low)
-     (buddy :tier balanced :effort medium)
+     ;; Buddy may need to understand complex code, not just write suggestions.
+     (buddy :tier balanced :effort high)
      (journal :tier balanced :effort medium)
      (memory :tier balanced :effort medium)
      (summarization :tier balanced :effort medium)))
