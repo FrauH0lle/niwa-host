@@ -337,11 +337,18 @@ Set `COMPOSE_PROFILES=private-gateway` in `.env` (`private-gateway,public-gatewa
 for both), and set `NIWA_GITHUB_OWNER_ID` to your numeric GitHub account ID,
 not your login. `./update` builds the enabled gateway from `src/niwa/gateway/`
 and starts it; `./compose build private-gateway` builds it separately. The Go
-toolchain stays in the gateway's build stage. The gateway and its Emacs host
-run as the same UID and share only their own `*-events` volume at
-`/var/lib/niwa`. Keep that volume across restarts: it contains the inbox,
-gateway checkpoints, and dispatcher records. A successful start writes
+toolchain stays in the gateway's build stage. The gateway runs as its own
+`GATEWAY_UID` and shares only its host's `*-events` volume at `/var/lib/niwa`,
+through the host's group (`HOST_GID`). Its checkpoints, event evidence and
+ledgers live on its own `*-gateway-state` volume, which no Emacs service
+mounts; set `"state_dir": "/var/lib/niwa-gateway"` in `config.json`.
+`./update` refuses a config without it, sets the volumes' ownership with
+[gateway-volumes.sh](gateway-volumes.sh), and moves state from an older
+`inbox/.gateway`. Keep both volumes across restarts: they hold the inbox,
+dispatcher records and gateway state. A successful start writes
 `/var/lib/niwa/inbox/gateway.json`, visible to Emacs even if a source's poll fails.
+`sh tests/gateway-isolation.sh` checks offline, with Podman, that the Emacs
+uid cannot write the gateway's state.
 
 To configure a dispatcher model, enable the [model broker](#model-broker-on-the-server)
 and set `NIWA_DISPATCHER_BACKEND=Dispatcher`. This registers a gptel Anthropic
@@ -404,9 +411,9 @@ Use `./lobby-link private PROJECT` for a project lobby instead.
 
 See the [GitLab broker fragment](docs/gateway-gitlab-broker.example.json) for
 the `broker.forge.instances` shape. For proposals, use a bot token and the
-existing fork; apply-only instances need only `apply_token_files`. Do not
-enable the forge route while Emacs can write `inbox/.gateway` on the shared
-volume. See the [staging blocker](docs/always-on-live-test.md#blocked-broker-proposal-and-signed-write-checks).
+existing fork; apply-only instances need only `apply_token_files`. Enable the
+forge route only with a gateway that has `state_dir`; see the
+[staging checks](docs/always-on-live-test.md#broker-proposal-and-signed-write-checks).
 
 See the [gateway README](https://github.com/FrauH0lle/niwa.el/blob/master/gateway/README.md)
 for the source and broker configuration, and the

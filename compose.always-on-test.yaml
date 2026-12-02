@@ -33,14 +33,16 @@ services:
       context: ./src/niwa/gateway
       dockerfile: ../../../Dockerfile.gateway
       args:
-        HOST_UID: ${HOST_UID:-1000}
+        GATEWAY_UID: ${GATEWAY_UID:-10001}
+        HOST_GID: ${HOST_GID:-1000}
     profiles: [always-on-test-gateway]
     userns_mode: keep-id
-    user: ${HOST_UID:-1000}
+    user: ${GATEWAY_UID:-10001}:${HOST_GID:-1000}
     restart: unless-stopped
     read_only: true
     volumes:
       - events:/var/lib/niwa
+      - gateway-state:/var/lib/niwa-gateway
       - ./gateway-credentials/always-on-test:/run/niwa-gateway:ro
       - owner-devices:/var/lib/niwa-owner-devices
 
@@ -51,5 +53,7 @@ volumes:
     name: niwa-host_always-on-test-tools
   events:
     name: niwa-host_always-on-test-events
+  gateway-state:
+    name: niwa-host_always-on-test-gateway-state
   owner-devices:
     name: niwa-host_always-on-test-owner-devices

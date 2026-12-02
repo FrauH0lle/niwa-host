@@ -1,5 +1,6 @@
 {
   "inbox": "/var/lib/niwa/inbox",
+  "state_dir": "/var/lib/niwa-gateway",
   "poll_interval": "30s",
   "sources": [{
     "name": "lab",

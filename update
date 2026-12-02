@@ -160,8 +160,25 @@ prepare_mounts
 # Gateway build context is the deployment checkout just installed above.
 for service in $services; do
   case ,${COMPOSE_PROFILES:-}, in
-    *,"$service-gateway",*|*,\*,*) "$runtime" compose build "$service-gateway" ;;
+    *,"$service-gateway",*|*,\*,*) ;;
+    *) continue ;;
   esac
+  "$runtime" compose build "$service-gateway"
+  # Trusted evidence and ledgers belong on the gateway-only volume.
+  python3 - "gateway-credentials/$service/config.json" <<'PY' || exit 1
+import json, sys
+with open(sys.argv[1]) as config:
+    if json.load(config).get("state_dir") != "/var/lib/niwa-gateway":
+        sys.exit(f'{sys.argv[1]}: set "state_dir": "/var/lib/niwa-gateway"')
+PY
+  echo "Preparing gateway volumes for $service"
+  "$runtime" compose run --rm --no-deps -T --user 0 --entrypoint sh \
+    -v "$PWD/gateway-volumes.sh:/opt/gateway-volumes.sh:ro" \
+    -e GATEWAY_UID="${GATEWAY_UID:-10001}" -e HOST_UID="${HOST_UID:-1000}" \
+    -e HOST_GID="${HOST_GID:-1000}" "$service-gateway" /opt/gateway-volumes.sh
+  # Moves state from inbox/.gateway once; a no-op afterwards.
+  "$runtime" compose run --rm --no-deps -T --entrypoint niwa-gateway "$service-gateway" \
+    -config /run/niwa-gateway/config.json -migrate-state
 done
 
 # Use each service's image, dependencies, user and project mounts, but never

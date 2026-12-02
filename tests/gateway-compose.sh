@@ -25,10 +25,25 @@ test ! -e git/public-gateway
 
 python3 - <<'PY'
 import yaml
+from pathlib import PurePosixPath
 with open("resolved.yaml") as config:
     services = yaml.safe_load(config)["services"]
+
+def private_state(emacs, gateway, state):
+    """The gateway's state is its own volume, under its own uid, unreachable from Emacs."""
+    target = PurePosixPath("/var/lib/niwa-gateway")
+    assert state in gateway["volumes"] and state.endswith(f":{target}")
+    for mount in emacs["volumes"]:
+        source, path = mount.split(":")[:2]
+        assert source != state.split(":")[0]
+        assert not (PurePosixPath(path) == target or PurePosixPath(path) in target.parents)
+    uid, gid = gateway["user"].split(":")
+    assert uid == "10001" and gid == "1000" and uid != "1000"  # .env.example's HOST_UID
+    assert gateway["build"]["args"] == ["GATEWAY_UID=10001", "HOST_GID=1000"]
+
 for host in ("private", "public"):
     events = f"{host}-events:/var/lib/niwa"
+    state = f"{host}-gateway-state:/var/lib/niwa-gateway"
     credentials = f"./gateway-credentials/{host}:/run/niwa-gateway:ro"
     devices = f"{host}-owner-devices:/var/lib/niwa-owner-devices"
     emacs, gateway = services[host], services[f"{host}-gateway"]
@@ -36,7 +51,10 @@ for host in ("private", "public"):
     assert not any("gateway-credentials" in mount for mount in emacs["volumes"])
     assert not any("owner-devices" in mount for mount in emacs["volumes"])
     assert emacs["environment"]["NIWA_OWNER_DEVICE_SOCKET"] == "/var/lib/niwa/owner-device.sock"
-    assert gateway["volumes"] == [events, credentials, devices]
+    assert gateway["volumes"] == [events, state, credentials, devices]
+    private_state(emacs, gateway, state)
+    for other in ("private", "public"):
+        assert not any("gateway-state" in mount for mount in services[other]["volumes"])
     assert gateway["build"]["context"].endswith("src/niwa/gateway")
     assert "env_file" not in gateway and "environment" not in gateway
 PY
@@ -70,19 +88,24 @@ assert set(host["volumes"]) == {
     "./profile.sh:/etc/profile.d/niwa-project.sh:ro",
 }
 assert gateway["volumes"] == [
-    "events:/var/lib/niwa", "./gateway-credentials/always-on-test:/run/niwa-gateway:ro",
+    "events:/var/lib/niwa", "gateway-state:/var/lib/niwa-gateway",
+    "./gateway-credentials/always-on-test:/run/niwa-gateway:ro",
     "owner-devices:/var/lib/niwa-owner-devices",
 ]
+assert not any("gateway-state" in mount for mount in host["volumes"])
+assert gateway["user"] == "10001:1000"
 assert gateway["build"]["context"].endswith("src/niwa/gateway")
 assert "env_file" not in gateway and "environment" not in gateway
 assert host["environment"]["NIWA_OWNER_DEVICE_SOCKET"] == "/var/lib/niwa/owner-device.sock"
 assert {key: value["name"] for key, value in staging["volumes"].items()} == {
-    key: f"niwa-host_always-on-test-{key}" for key in ("state", "tools", "events", "owner-devices")
+    key: f"niwa-host_always-on-test-{key}"
+    for key in ("state", "tools", "events", "gateway-state", "owner-devices")
 }
 for kind in ("github", "gitlab"):
     with open(f"gateway-{kind}.example.json") as config:
         cfg = json.load(config)
     assert not {"token_file", "repositories"} & cfg.keys()
+    assert cfg["state_dir"] == "/var/lib/niwa-gateway"
     broker = cfg["broker"]
     sources = {source["name"]: source for source in cfg["sources"]}
     assert sources and all(source["kind"] == kind for source in sources.values())
@@ -104,7 +127,7 @@ PY
 cat > runtime <<'SH'
 #!/bin/sh
 if test "$1 $2 $3 $4" = 'compose exec -T always-on-test'; then
-  test "$5 $6 $7" = 'sh -ec test ! -e /var/lib/niwa/inbox/.gateway' || exit 11
+  test "$5 $6 $7" = 'sh -ec test ! -e /var/lib/niwa/inbox/.gateway && test ! -e /var/lib/niwa-gateway' || exit 11
   test ! -e shared-gateway
   exit
 fi

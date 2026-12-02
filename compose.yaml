@@ -50,9 +50,11 @@ x-gateway: &gateway
     context: ./src/niwa/gateway
     dockerfile: ../../../Dockerfile.gateway
     args:
-      HOST_UID: ${HOST_UID:-1000}
+      GATEWAY_UID: ${GATEWAY_UID:-10001}
+      HOST_GID: ${HOST_GID:-1000}
   userns_mode: keep-id
-  user: ${HOST_UID:-1000}
+  # Its own uid: Emacs shares the inbox by group but cannot write its state.
+  user: ${GATEWAY_UID:-10001}:${HOST_GID:-1000}
   restart: unless-stopped
   read_only: true
 
@@ -97,6 +99,8 @@ services:
     profiles: [private-gateway]
     volumes:
       - private-events:/var/lib/niwa
+      # Private state: mounted in no Emacs service.
+      - private-gateway-state:/var/lib/niwa-gateway
       - ./gateway-credentials/private:/run/niwa-gateway:ro
       - private-owner-devices:/var/lib/niwa-owner-devices
 
@@ -105,6 +109,7 @@ services:
     profiles: [public-gateway]
     volumes:
       - public-events:/var/lib/niwa
+      - public-gateway-state:/var/lib/niwa-gateway
       - ./gateway-credentials/public:/run/niwa-gateway:ro
       - public-owner-devices:/var/lib/niwa-owner-devices
 
@@ -127,7 +132,12 @@ volumes:
     name: niwa-host_private-events
   public-events:
     name: niwa-host_public-events
-  # Never mount these in an Emacs service: they own device trust and its CLI.
+  # Never mount these in an Emacs service: they own the gateway's trusted
+  # evidence and ledgers, device trust and its CLI.
+  private-gateway-state:
+    name: niwa-host_private-gateway-state
+  public-gateway-state:
+    name: niwa-host_public-gateway-state
   private-owner-devices:
     name: niwa-host_private-owner-devices
   public-owner-devices:

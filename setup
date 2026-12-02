@@ -78,6 +78,7 @@ set_env() { # KEY VALUE
   cat .env.new > .env && rm .env.new
 }
 set_env HOST_UID "$uid"
+set_env HOST_GID "$(id -g "$user")"
 get_env() { (set -a; . ./.env; eval "printf %s \"\${$1:-}\""); }
 # Ignore an inherited TZ and preserve trailing newlines for validation.
 zone=$(unset TZ; get_env TZ && printf .)

@@ -35,8 +35,9 @@ if not re.fullmatch(r"[A-Za-z0-9._:+-]{1,128}", build) or not (
 print(json.dumps(dict(build=build, viewer_origin=origin, device=device, browser=browser, result="pass")))
 PY
       )
-      # The pinned gateway trusts evidence in .gateway. Do not admit it on a shared inbox.
-      if ! "$runtime" compose exec -T "$host" sh -ec 'test ! -e /var/lib/niwa/inbox/.gateway'; then
+      # Signed operations trust gateway evidence: refuse while it is unmigrated
+      # or visible in the Emacs container.
+      if ! "$runtime" compose exec -T "$host" sh -ec 'test ! -e /var/lib/niwa/inbox/.gateway && test ! -e /var/lib/niwa-gateway'; then
         echo 'Signed admission refused: verify gateway state is private to the gateway and the Emacs host is running.' >&2
         exit 1
       fi

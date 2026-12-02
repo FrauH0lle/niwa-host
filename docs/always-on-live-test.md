@@ -24,7 +24,7 @@ read-only on GitHub; Stage 2 has explicitly approved writes to GitLab fixtures.
    NIWA_DISPATCHER_BACKEND=Dispatcher
    ```
 
-   Set `HOST_UID` to `id -u`, `TZ` to your IANA zone, and
+   Set `HOST_UID` to `id -u`, `HOST_GID` to `id -g`, `TZ` to your IANA zone, and
    `NIWA_GITHUB_OWNER_ID` to your numeric account ID (e.g. `gh api user --jq .id`
    on the workstation). Set `NIWA_RELAY_URL` to a phone-reachable `wss://` test
    relay serving the viewer from the Niwa pin. Give the relay a separate random
@@ -153,11 +153,13 @@ read-only on GitHub; Stage 2 has explicitly approved writes to GitLab fixtures.
 
 ## Stage 2 — self-hosted GitLab (Spec F, ticket 12)
 
-**This pin supports the polling trial only on this stack.** Its trusted event
-evidence, forge ledger and broker spend ledger live under `inbox/.gateway` on
-the same writable volume and UID as Emacs. Do not mount a write token or
-enable the forge route here. The trial below separates what can be checked now
-from the broker checks that need a new pin.
+**Forge writes need a pin whose gateway has `state_dir`** (Niwa commit
+`fix(gateway): Keep private state outside the host-writable inbox`). Older
+pins keep trusted event evidence, the forge ledger and the spend ledger in
+`inbox/.gateway`, which Emacs can write: with them, run only the polling trial
+and keep write tokens off the host. With a fixed pin the gateway runs as
+`GATEWAY_UID` and keeps that state on its own `gateway-state` volume, which no
+Emacs service mounts; verify that as described [below](#broker-proposal-and-signed-write-checks).
 
 1. **Create disposable controls.** Disable unattended and pause the GitHub
    assignment in **Standing Jobs**. Use GitLab 18.11 and a current maintained
@@ -181,11 +183,12 @@ from the broker checks that need a new pin.
    | File | Account and scope | Check before using |
    | --- | --- | --- |
    | `lab-read` (`0600` on gateway) | One PAT, group or project token per polling instance; only `read_api`, access only to the fixture | Its self endpoint reports exactly `read_api`; repeat for each supported kind |
-   | `lab-proposal-bot` (workstation only for now) | Bot personal token, only `api`; no `sudo` or `admin_mode` | Bot identity, no upstream write/merge rights; correct fork parent |
-   | `lab-apply` (workstation only for now) | Separate project access token, only `api` | Correct project, role, expiry; cannot push to protected target |
+   | `lab-proposal-bot` (`0600` on gateway, at broker cutover) | Bot personal token, only `api`; no `sudo` or `admin_mode` | Bot identity, no upstream write/merge rights; correct fork parent |
+   | `lab-apply` (`0600` on gateway, at broker cutover) | Separate project access token, only `api` | Correct project, role, expiry; cannot push to protected target |
 
-   Give each token a short expiry. Use the workstation credentials only for
-   the direct, disposable GitLab checks; do not install them on this host.
+   Give each token a short expiry. Use the write tokens from the workstation
+   for the direct, disposable GitLab checks; install them in the gateway's
+   credential directory only at the broker cutover below, never in Emacs.
 
    Create a separate owner token with **only `read_repository`** for private
    checkout fetches; check `GET /api/v4/personal_access_tokens/self` for the
@@ -245,21 +248,20 @@ from the broker checks that need a new pin.
    Record the GitLab results and versions/tiers in the setup checklist and
    ticket 12's weakest-assumption note. Mark broker and untested checks open.
 
-### Blocked: broker proposal and signed-write checks
+### Broker proposal and signed-write checks
 
-Before enabling writes, Niwa's gateway needs a separate private state path.
-Add a gateway `state_dir` outside all host-writable mounts and use it for
-`gateway.statePath`, the broker's lock and spend state, and the forge ledger
-(including the standing-authorization evidence it reads). Require private
-state for the forge broker and reject shared or aliased paths. Mount it only
-in the gateway. Keep the heartbeat and `tmp/`, `new/`, `cur/`, `rejected/`
-together in the shared inbox: both publication and dispatcher claims use
-atomic renames. Changing the same-UID permissions or separately mounting those
-maildir directories does not solve both requirements.
-
-After pinning that fix, verify the gateway uses its private state and Emacs
-cannot create, modify or rename anything in its path. Verify Emacs can still
-claim mail and read the heartbeat. Then:
+Pin a Niwa commit with the gateway's `state_dir` (see Stage 2). Set
+`"state_dir": "/var/lib/niwa-gateway"` in the gateway config, and `HOST_GID`
+(`id -g`) and a `GATEWAY_UID` distinct from `HOST_UID` in `.env`. `./update`
+refuses a config without that `state_dir`. Before starting the gateway, it
+gives the gateway its uid on the shared events volume, shares the inbox,
+grants and status with Emacs's group, and moves state out of `inbox/.gateway`.
+On the server, run `sh tests/gateway-isolation.sh` and
+`sh tests/gateway-compose.sh`. Then verify the running stack:
+`./compose exec -T always-on-test test ! -e /var/lib/niwa-gateway` succeeds,
+`./compose exec -T always-on-test-gateway sh -c 'id -u; stat -c "%a %u" /var/lib/niwa-gateway'`
+prints `GATEWAY_UID` and `700 GATEWAY_UID`, and `inbox/.gateway` is gone.
+Verify Emacs still claims mail and reads the heartbeat. Then:
 
 1. Copy the [GitLab broker fragment](gateway-gitlab-broker.example.json) into
    `broker`, replacing paths, bot ID and base. Install the two write tokens
