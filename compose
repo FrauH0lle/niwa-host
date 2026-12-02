@@ -2,11 +2,15 @@
 # Run compose with the runtime and environment the other scripts use:
 #   ./compose ps    ./compose logs private    ./compose stop
 #   ./compose owner-devices HOST code|list|activate|remove [FINGERPRINT]
+#   ./compose owner-devices HOST admit BUILD HTTPS_ORIGIN DEVICE BROWSER
+#   ./compose owner-devices HOST clear-admission
 set -eu
 . "$(dirname "$0")/common.sh"
 if [ "${1:-}" = owner-devices ]; then
   usage() {
     echo 'Usage: ./compose owner-devices HOST code|list|activate|remove [FINGERPRINT]' >&2
+    echo '       ./compose owner-devices HOST admit BUILD HTTPS_ORIGIN DEVICE BROWSER' >&2
+    echo '       ./compose owner-devices HOST clear-admission' >&2
     exit 2
   }
   host=${2:-}
@@ -15,6 +19,39 @@ if [ "${1:-}" = owner-devices ]; then
   case $action in
     code|list) [ "$#" -eq 3 ] || usage; shift 3 ;;
     activate|remove) [ "$#" -eq 4 ] || usage; shift 3; set -- -fingerprint "$1" ;;
+    admit)
+      [ "$#" -eq 7 ] || usage
+      record=$(python3 - "$4" "$5" "$6" "$7" <<'PY'
+import json, re, sys
+from urllib.parse import urlsplit
+
+build, origin, device, browser = sys.argv[1:]
+url = urlsplit(origin)
+if not re.fullmatch(r"[A-Za-z0-9._:+-]{1,128}", build) or not (
+    len(origin) <= 255 and url.hostname and url.username is None
+    and origin == "https://" + url.netloc and not re.search(r"\s", origin)
+) or not (device.strip() and browser.strip() and len(device) <= 128 and len(browser) <= 128):
+    sys.exit("Expected a build ID, exact HTTPS origin, device and browser")
+print(json.dumps(dict(build=build, viewer_origin=origin, device=device, browser=browser, result="pass")))
+PY
+      )
+      # The pinned gateway trusts evidence in .gateway. Do not admit it on a shared inbox.
+      if ! "$runtime" compose exec -T "$host" sh -ec 'test ! -e /var/lib/niwa/inbox/.gateway'; then
+        echo 'Signed admission refused: verify gateway state is private to the gateway and the Emacs host is running.' >&2
+        exit 1
+      fi
+      printf '%s\n' "$record" | "$runtime" compose exec -T "$host-gateway" sh -ec '
+cd /var/lib/niwa-owner-devices
+umask 077
+tmp=$(mktemp .live-admission.XXXXXX)
+trap '\''rm -f -- "$tmp"'\'' EXIT
+cat > "$tmp"
+mv -fT -- "$tmp" live-admission.json
+'
+      exit ;;
+    clear-admission)
+      [ "$#" -eq 3 ] || usage
+      exec "$runtime" compose exec -T "$host-gateway" rm -f /var/lib/niwa-owner-devices/live-admission.json ;;
     *) usage ;;
   esac
   set -- "$runtime" compose exec -T "$host-gateway" niwa-gateway -owner-devices "$action" \

@@ -1,0 +1,24 @@
+{
+  "inbox": "/var/lib/niwa/inbox",
+  "poll_interval": "30s",
+  "sources": [{
+    "name": "lab",
+    "kind": "gitlab",
+    "base_url": "https://gitlab.example.test",
+    "repositories": ["team/always-on-fixture"],
+    "token_file": "/run/niwa-gateway/lab-read",
+    "change_request_authors": {"team/always-on-fixture": [42]}
+  }],
+  "broker": {
+    "socket": "/var/lib/niwa/model/anthropic.sock",
+    "isolation": "container",
+    "model_key_file": "/run/niwa-gateway/anthropic-key",
+    "max_run_tokens": 250000,
+    "host_cap_tokens": 1000000,
+    "owner_devices": {
+      "socket": "/var/lib/niwa/owner-device.sock",
+      "admin_socket": "/var/lib/niwa-owner-devices/admin.sock",
+      "state_dir": "/var/lib/niwa-owner-devices"
+    }
+  }
+}

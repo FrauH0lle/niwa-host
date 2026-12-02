@@ -306,7 +306,8 @@ they do not sync with your desktop.
 ## Forge event gateway
 
 Each Emacs host can run its own gateway. Use a `NIWA_BRANCH` that contains
-`gateway/` and the dispatcher. To configure `private`, create
+`gateway/` and the dispatcher. For a disposable first deployment, follow
+the [test runbook](docs/always-on-live-test.md). To configure `private`, create
 `gateway-credentials/private/` with mode `0700`. Put this in `config.json`
 inside it and substitute your repositories:
 
@@ -325,9 +326,12 @@ inside it and substitute your repositories:
 
 Save a fine-grained GitHub PAT as `token` in the same directory, mode `0600`,
 owned by the service user. Grant read-only access to Pull requests, Issues,
-Actions and Contents of the configured repositories. Put neither token in
-`.env` nor in a project. Only `private-gateway` mounts this credential volume,
-read-only. `public-gateway` uses `gateway-credentials/public/` and its own PAT.
+Actions and Contents of the configured repositories. Keep every source token
+and broker credential directly in its gateway-only `0700` directory, not in
+`.env`, a project or a symlink target outside the mount. Only `private-gateway`
+mounts it, read-only at `/run/niwa-gateway`. Emacs denies that whole path to
+restricted runs. The gateway checks entries and heartbeat output against every
+loaded source token. `public-gateway` uses its own directory and PAT.
 
 Set `COMPOSE_PROFILES=private-gateway` in `.env` (`private-gateway,public-gateway`
 for both), and set `NIWA_GITHUB_OWNER_ID` to your numeric GitHub account ID,
@@ -339,14 +343,16 @@ run as the same UID and share only their own `*-events` volume at
 gateway checkpoints, and dispatcher records. A successful start writes
 `/var/lib/niwa/inbox/gateway.json`, visible to Emacs even if a source's poll fails.
 
-To configure a dispatcher model, set `NIWA_DISPATCHER_BACKEND=Dispatcher`
-and put `machine api.anthropic.com login apikey password <API-key>` in
-`/home/niwa/.emacs.d/dispatcher.authinfo` (mode `0600`) in each host using
-that backend. This is Emacs host state, not the gateway PAT or a Codex login.
-Intake does not require the model key. Report starts are **blocked** pending a
-passing host-specific proof that restricted runs cannot read or use the
-interactive `git/HOST` credentials. Neither an assignment nor changing the
-unattended option substitutes for that proof.
+To configure a dispatcher model, enable the [model broker](#model-broker-on-the-server)
+and set `NIWA_DISPATCHER_BACKEND=Dispatcher`. This registers a gptel Anthropic
+backend with a placeholder key and an invalid direct origin; restricted model
+requests use a grant and the model socket instead. Do not copy a provider key
+into `dispatcher.authinfo` or use the backend for ordinary interactive requests.
+Revoke any API key previously installed for this purpose and remove that file.
+Intake does not require the model key. Report starts are **blocked** pending
+`M-x niwa-dispatcher-prove-host-credentials` on the execution host, with the
+approved event assignments present. Neither assignment approval nor changing
+the unattended option substitutes for that proof.
 
 To rotate a gateway PAT, replace the `token` file with the new one at mode
 `0600`, run `./compose restart private-gateway` (or `public-gateway`), check
@@ -395,6 +401,12 @@ Use `./lobby-link private PROJECT` for a project lobby instead.
    owner credential notices. For rotation, create a replacement with the
    same role and scopes, swap the `0600` file, restart the gateway, verify
    readiness, and revoke the old token.
+
+See the [GitLab broker fragment](docs/gateway-gitlab-broker.example.json) for
+the `broker.forge.instances` shape. For proposals, use a bot token and the
+existing fork; apply-only instances need only `apply_token_files`. Do not
+enable the forge route while Emacs can write `inbox/.gateway` on the shared
+volume. See the [staging blocker](docs/always-on-live-test.md#blocked-broker-proposal-and-signed-write-checks).
 
 See the [gateway README](https://github.com/FrauH0lle/niwa.el/blob/master/gateway/README.md)
 for the source and broker configuration, and the
@@ -450,7 +462,8 @@ This check sends no billable request. Use `public` instead for that host:
 
 For GitHub App provisioning, see [GitHub App setup and readiness](https://github.com/FrauH0lle/niwa.el/blob/master/gateway/README.md#github-app-setup-and-readiness).
 Keep the App PEM in the same gateway-only credential directory, mode `0600`.
-The forge route in that gateway is test-only. Its separate socket directory
+Do not enable the forge route until the gateway's private state is isolated
+from Emacs. Its separate socket directory
 (`/var/lib/niwa/forge`) is for the host, never an adapter or run sandbox.
 
 ### Owner devices
@@ -471,6 +484,14 @@ socket carries public keys and proofs. Only the gateway mounts the device
 registry and its admin socket; never mount them in Emacs or a restricted run.
 Keep the `*-owner-devices` volume across restarts. Use an updated relay build
 so its viewer has the **Owner devices** panel.
+
+Signed apply/operate also needs the tested build and exact HTTPS viewer origin
+in `broker.owner_devices`. The gateway fails closed until an operator records
+a real-device pass in its private state volume. After the phone checks in the
+[test runbook](docs/always-on-live-test.md#stage-2--self-hosted-gitlab-spec-f-ticket-12),
+run `./compose owner-devices HOST admit BUILD HTTPS_ORIGIN DEVICE BROWSER`
+on the server (`python3` required); use `clear-admission` to withdraw it.
+Never reuse a record for another build or origin.
 
 From the server shell, with `qrencode` installed, enroll the first device:
 

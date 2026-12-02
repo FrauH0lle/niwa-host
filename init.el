@@ -107,9 +107,11 @@
 ;; Child processes must not inherit the relay credential.
 (setenv "NIWA_RELAY_HOST_TOKEN" nil)
 
-;; Interactive lobbies still mount git/HOST; this is its container path.
 (with-eval-after-load 'niwa-read-restriction
-  (add-to-list 'niwa-read-restriction-host-denials "/home/niwa/.config/git"))
+  ;; Deny the whole gateway-only mount, not just the first source's token.
+  (dolist (path '("/home/niwa/.config/git" "/run/niwa-gateway"
+                  "/var/lib/niwa-owner-devices" "/var/lib/niwa/owner-device.sock"))
+    (add-to-list 'niwa-read-restriction-host-denials path)))
 
 (when (require 'niwa-dispatcher nil t)
   ;; No host-specific proof has certified this deployment for report starts.
@@ -124,11 +126,10 @@
   (when-let* ((backend (getenv "NIWA_DISPATCHER_BACKEND"))
               ((not (string-empty-p backend))))
     (require 'gptel-anthropic)
-    (add-to-list 'auth-sources (expand-file-name "dispatcher.authinfo" user-emacs-directory))
-    (gptel-make-anthropic backend :stream t :key #'gptel-api-key-from-auth-source)
-    (condition-case err
-        (setopt niwa-dispatcher-backend backend)
-      (user-error (message "%s" (error-message-string err))))))
+    (gptel-make-anthropic backend :stream t :protocol "http"
+      :host "niwa-broker.invalid" :key "niwa-broker-placeholder")
+    ;; Approval and launch check readiness, after the gateway has had time to poll.
+    (setq-default niwa-dispatcher-backend backend)))
 
 (niwa-install)
 

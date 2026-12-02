@@ -1,7 +1,7 @@
 FROM docker.io/library/golang:1.26.5-alpine AS build
 WORKDIR /gateway
-COPY go.mod *.go ./
-RUN CGO_ENABLED=0 go build -trimpath -o /niwa-gateway .
+COPY go.mod go.sum *.go ./
+RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /niwa-gateway .
 
 FROM docker.io/library/alpine:3.23
 ARG HOST_UID=1000

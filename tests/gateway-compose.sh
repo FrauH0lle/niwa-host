@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp compose common.sh compose*.yaml lobby-link .env.example "$tmp"
+cp compose common.sh compose*.yaml lobby-link .env.example docs/gateway-*.example.json "$tmp"
 cp .env.example "$tmp/.env"
 cd "$tmp"
 
@@ -51,6 +51,8 @@ always-on-test-gateway'
 unset NIWA_STACK
 
 python3 - <<'PY'
+import json
+from pathlib import PurePosixPath
 import yaml
 with open("staging.yaml") as config:
     staging = yaml.safe_load(config)
@@ -73,13 +75,50 @@ assert gateway["volumes"] == [
 ]
 assert gateway["build"]["context"].endswith("src/niwa/gateway")
 assert "env_file" not in gateway and "environment" not in gateway
+assert host["environment"]["NIWA_OWNER_DEVICE_SOCKET"] == "/var/lib/niwa/owner-device.sock"
 assert {key: value["name"] for key, value in staging["volumes"].items()} == {
     key: f"niwa-host_always-on-test-{key}" for key in ("state", "tools", "events", "owner-devices")
 }
+for kind in ("github", "gitlab"):
+    with open(f"gateway-{kind}.example.json") as config:
+        cfg = json.load(config)
+    assert not {"token_file", "repositories"} & cfg.keys()
+    broker = cfg["broker"]
+    sources = {source["name"]: source for source in cfg["sources"]}
+    assert sources and all(source["kind"] == kind for source in sources.values())
+    assert broker["isolation"] == "container"
+    assert broker["owner_devices"]["socket"] == host["environment"]["NIWA_OWNER_DEVICE_SOCKET"]
+    assert "forge" not in broker and "build" not in broker["owner_devices"]
+    files = [source["token_file"] for source in sources.values()] + [broker["model_key_file"]]
+    if kind == "gitlab":
+        with open("gateway-gitlab-broker.example.json") as config:
+            forge = json.load(config)["forge"]
+        for name, policy in forge["instances"].items():
+            assert policy["repositories"].keys() == policy["apply_token_files"].keys()
+            assert set(policy["repositories"]) == set(sources[name]["repositories"])
+            files += [policy["token_file"], *policy["apply_token_files"].values()]
+    assert len(set(files)) == len(files)
+    assert all(PurePosixPath(path).parent == PurePosixPath("/run/niwa-gateway") for path in files)
 PY
 
 cat > runtime <<'SH'
 #!/bin/sh
+if test "$1 $2 $3 $4" = 'compose exec -T always-on-test'; then
+  test "$5 $6 $7" = 'sh -ec test ! -e /var/lib/niwa/inbox/.gateway' || exit 11
+  test ! -e shared-gateway
+  exit
+fi
+if test "$1 $2 $3 $4" = 'compose exec -T always-on-test-gateway'; then
+  shift 4
+  case $1 in
+    sh) test "$2" = -ec || exit 8
+        script=$(printf '%s\n' "$3" | sed 's|^cd /var/lib/niwa-owner-devices$|cd registry|')
+        exec sh -ec "$script" ;;
+    rm) test "$2 $3" = '-f /var/lib/niwa-owner-devices/live-admission.json' || exit 9
+        exec rm -f registry/live-admission.json ;;
+    *) exit 10 ;;
+  esac
+fi
 if test "$1 $2 $3 $4 $5 $6" = 'compose exec -T private-gateway niwa-gateway -owner-devices'; then
   test "$8 $9" = '-owner-device-socket /var/lib/niwa-owner-devices/admin.sock' || exit 4
   case $7 in
@@ -115,6 +154,22 @@ test "$(./compose owner-devices private list)" = 'active AABB-CCDD'
 ./compose owner-devices private activate AABB-CCDD
 ./compose owner-devices private remove AABB-CCDD
 if ./compose owner-devices private code extra; then exit 1; fi
+mkdir registry
+if ./compose owner-devices always-on-test admit build https://viewer.example/ iPhone Safari; then exit 1; fi
+touch shared-gateway
+if ./compose owner-devices always-on-test admit build https://viewer.example iPhone Safari; then exit 1; fi
+test ! -e registry/live-admission.json
+rm shared-gateway
+./compose owner-devices always-on-test admit build-123 https://viewer.example:8443 'iPhone "mini"' Safari
+test "$(stat -c %a registry/live-admission.json)" = 600
+python3 - <<'PY'
+import json
+with open("registry/live-admission.json") as record:
+    assert json.load(record) == dict(build="build-123", viewer_origin="https://viewer.example:8443",
+                                     device='iPhone "mini"', browser="Safari", result="pass")
+PY
+./compose owner-devices always-on-test clear-admission
+test ! -e registry/live-admission.json
 mkdir -p projects/private/one
 test "$(./lobby-link private --host | head -n 1)" = https://example.test/host
 test "$(./lobby-link private one | head -n 1)" = https://example.test/project

@@ -1,0 +1,22 @@
+{
+  "forge": {
+    "socket": "/var/lib/niwa/forge/forge.sock",
+    "instances": {
+      "lab": {
+        "token_file": "/run/niwa-gateway/lab-proposal-bot",
+        "repositories": {
+          "team/always-on-fixture": {
+            "fork": "bot/always-on-fixture",
+            "agent_id": 42,
+            "base": "main",
+            "branches": ["niwa/s/*", "niwa/a/*/*"],
+            "operations": ["push", "pr_open", "pr_update"]
+          }
+        },
+        "apply_token_files": {
+          "team/always-on-fixture": "/run/niwa-gateway/lab-apply"
+        }
+      }
+    }
+  }
+}
