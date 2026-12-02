@@ -303,7 +303,7 @@ another service in `compose.yaml` like `public`, with its own volume.
 The server's private host has its own project copy and its own sessions;
 they do not sync with your desktop.
 
-## GitHub event gateway
+## Forge event gateway
 
 Each Emacs host can run its own gateway. Use a `NIWA_BRANCH` that contains
 `gateway/` and the dispatcher. To configure `private`, create
@@ -314,8 +314,12 @@ inside it and substitute your repositories:
 {
   "inbox": "/var/lib/niwa/inbox",
   "poll_interval": "30s",
-  "repositories": ["FrauH0lle/niwa.el"],
-  "token_file": "/run/niwa-gateway/token"
+  "sources": [{
+    "name": "github",
+    "kind": "github",
+    "repositories": ["FrauH0lle/niwa.el"],
+    "token_file": "/run/niwa-gateway/token"
+  }]
 }
 ```
 
@@ -333,7 +337,7 @@ toolchain stays in the gateway's build stage. The gateway and its Emacs host
 run as the same UID and share only their own `*-events` volume at
 `/var/lib/niwa`. Keep that volume across restarts: it contains the inbox,
 gateway checkpoints, and dispatcher records. A successful start writes
-`/var/lib/niwa/inbox/gateway.json`, visible to Emacs even if GitHub polling fails.
+`/var/lib/niwa/inbox/gateway.json`, visible to Emacs even if a source's poll fails.
 
 To configure a dispatcher model, set `NIWA_DISPATCHER_BACKEND=Dispatcher`
 and put `machine api.anthropic.com login apikey password <API-key>` in
@@ -352,6 +356,50 @@ To disable a gateway, stop its service before removing its profile from `.env`.
 
 Treat the output of `./lobby-link private --host` as an owner credential.
 Use `./lobby-link private PROJECT` for a project lobby instead.
+
+### GitLab setup checklist
+
+1. Use GitLab 18.11 or later; choose a maintained release, not just the
+   compatibility floor. Add a `kind: "gitlab"` object to `sources` in
+   `config.json`. Give it a unique `name`, its HTTPS `base_url` including any
+   installation prefix, and full `repositories` paths such as `team/project`.
+   In Emacs, configure the same name and URL in `niwa-forge-instances`.
+   `change_request_authors` maps project paths to numeric bot author IDs for
+   intake; approve senders separately on each assignment.
+2. With a private CA, mount its PEM bundle for both the gateway and Emacs.
+   Set `ca_bundle` in the gateway source and `:ca-bundle` in the Emacs
+   instance to the respective mounted paths. Keep the bundle owned by root
+   or the service user and not writable by group or others. Do not disable
+   TLS verification.
+3. Give the gateway a separate polling token per instance with `read_api`
+   (optionally `read_repository`, no other scopes). Set `token_file` to a
+   gateway-only file, mode `0600`. For private checkout fetches, configure a
+   different owner `:read-credential` in Emacs auth-source with only
+   `read_repository`. Keep both credentials out of projects and run environments.
+4. For bot publishing, use a dedicated regular user or service account
+   whose namespace can hold the fork, not a group or project token bot. Give
+   it a personal `api` token without `sudo` or `admin_mode`, and no upstream
+   role higher than Reporter. Protect the default branch and **never name the
+   bot or any of its groups** in branch rules. Bot publishing requires GitLab
+   metadata to report `enterprise: false`; otherwise use reports or publish
+   explicitly as the owner. Select GitLab's private commit email for the bot
+   or explicitly configure `:agent-commit-email`; Niwa refuses a fallback to
+   the primary email. Review fork runners and secrets: a project member can
+   run a fork MR pipeline in the parent project with the parent's resources.
+5. If you enable signed merges or pipeline creation, keep a separate `api`
+   project access token per project in the isolated gateway's credential
+   volume. Set its path under `forge.instances.<name>.apply_token_files`.
+   Prefer Developer when the target allows it; Maintainer also has the
+   authority to change branch rules and CI settings. The broker refuses
+   targets the token can push to. Use expiry dates on all tokens and watch the
+   owner credential notices. For rotation, create a replacement with the
+   same role and scopes, swap the `0600` file, restart the gateway, verify
+   readiness, and revoke the old token.
+
+See the [gateway README](https://github.com/FrauH0lle/niwa.el/blob/master/gateway/README.md)
+for the source and broker configuration, and the
+[GitLab proposal guide](https://github.com/FrauH0lle/niwa.el/blob/master/docs/propose-checks.md#gitlab-proposals)
+for the Emacs publisher and per-instance broker cutover.
 
 ### Model broker on the server
 
