@@ -19,7 +19,7 @@ read-only on GitHub; Stage 2 has explicitly approved writes to GitLab fixtures.
    NIWA_STACK=always-on-test
    NIWA_REPO=https://your-reachable-forge.example/owner/niwa.el.git
    NIWA_BRANCH=always-on/integration
-   NIWA_COMMIT=8e83fbe40cd8704302fbb31b9056fd58bd44b00f
+   NIWA_COMMIT=51396511ec6044c6735aacc8117a9c8c82948a58
    COMPOSE_PROFILES=always-on-test-gateway
    NIWA_DISPATCHER_BACKEND=Dispatcher
    ```
