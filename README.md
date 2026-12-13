@@ -301,6 +301,14 @@ something for Niwa to use, such as a repository copy, it puts it in
 an hour are deleted the next time the signer runs, and the directory starts
 empty after every nightly recreate. Do not put anything else in either place.
 
+**What the signer does not guarantee.** The signer keeps tokens away from the
+model and limits writes to the bound repository: one comment or one draft
+pull request per call, with a token that expires within the hour. Owner
+approval is checked by the Niwa daemon, which runs as the same account as the
+AI. So the host itself remains the trust boundary, as in Niwa's
+`docs/permissions.md`. Token revocation after use is best effort. The shared
+GitHub App needs Issues write permission for reviewed replies.
+
 **Send the owner link.** Send the link from `./lobby-link private` to the
 person alone, in a private message. Whoever holds it controls that host, so
 never post it in a channel or ticket. Tell them it is theirs, that you as
