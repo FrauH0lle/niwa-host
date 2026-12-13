@@ -108,6 +108,12 @@
         (and token (not (string-empty-p token)) token)))
 ;; Child processes must not inherit the relay credential.
 (setenv "NIWA_RELAY_HOST_TOKEN" nil)
+;; The GitHub App, once ./github-app stored it: the helper runs as the signer
+;; account (Dockerfile), so the App key and tokens are out of the model's reach.
+(when (file-exists-p "/var/lib/niwa-github/app.env")
+  (setq niwa-github-onboarding-command
+        '("sudo" "-n" "-u" "niwa-app" "/opt/niwa-app/signer" "onboarding")
+        niwa-github-onboarding-app-directory "/var/lib/niwa-github/tokens"))
 (niwa-install)
 ;; This profile manages startup explicitly.  Turning the opt-in off must
 ;; also suppress the desktop's automatic restart of a previously live host.

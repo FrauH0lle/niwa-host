@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs as niwa-app (via sudo, see the Dockerfile): the only account that
+# reads the GitHub App's private key and renewed tokens.  The model's
+# commands run as niwa and cannot.  ./github-app stores the key.
+set -eu
+umask 002
+d=/var/lib/niwa-github c=/src/niwa/connectors/github/connector
+. "$d/app.env"
+export NIWA_GITHUB_APP_CLIENT_ID NIWA_GITHUB_APP_KEY=$d/key.pem NIWA_GITHUB_APP_DIR=$d/tokens
+case ${1:-} in
+  onboarding) exec python3 -B "$c/onboarding.py" ;;
+  connector) exec python3 -B "$c/main.py" ;;
+  *) echo "usage: github-signer onboarding|connector" >&2; exit 2 ;;
+esac

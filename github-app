@@ -1,0 +1,17 @@
+#!/bin/sh
+# Give a host its GitHub App: ./github-app HOST CLIENT_ID < private-key.pem
+# The key goes to a volume only the host's signer account reads, never to a
+# directory the model's commands can open.  Run it again to replace the key.
+set -eu
+service=${1:?usage: ./github-app HOST CLIENT_ID < private-key.pem}
+id=${2:?usage: ./github-app HOST CLIENT_ID < private-key.pem}
+. "$(dirname "$0")/common.sh"
+case $id in ''|*[!A-Za-z0-9._-]*) echo "the client ID is letters and digits" >&2; exit 1 ;; esac
+"$runtime" exec -i -u root "niwa-$service" sh -euc '
+  d=/var/lib/niwa-github
+  umask 077; cat > $d/key.pem.new
+  grep -q "BEGIN .*PRIVATE KEY" $d/key.pem.new || { rm $d/key.pem.new; echo "that is not a PEM private key" >&2; exit 1; }
+  mkdir -p $d/tokens; mv $d/key.pem.new $d/key.pem
+  echo "NIWA_GITHUB_APP_CLIENT_ID=$1" > $d/app.env; chmod 644 $d/app.env
+  chown -R niwa-app:niwa $d' sh "$id"
+echo "GitHub App stored for $service; the owner can now Connect GitHub."

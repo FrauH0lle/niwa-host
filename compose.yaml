@@ -56,6 +56,7 @@ services:
       - ${PRIVATE_PROJECTS:-./projects/private}:/projects
       - private-state:/home/niwa/.emacs.d
       - private-tools:/home/niwa/tools
+      - private-github:/var/lib/niwa-github
       - ./init.el:/home/niwa/.emacs.d/init.el:ro
       # Read-only: both hosts load it, so a writable copy would let one
       # trust boundary plant code in the other.  ./update compiles it.
@@ -73,6 +74,7 @@ services:
       - ${PUBLIC_PROJECTS:-./projects/public}:/projects
       - public-state:/home/niwa/.emacs.d
       - public-tools:/home/niwa/tools
+      - public-github:/var/lib/niwa-github
       - ./init.el:/home/niwa/.emacs.d/init.el:ro
       - ./src:/src:ro
       - ./git/public:/home/niwa/.config/git:ro
@@ -93,3 +95,8 @@ volumes:
     name: niwa-host_private-tools
   public-tools:
     name: niwa-host_public-tools
+  # The GitHub App's key and tokens, readable only by the signer account.
+  private-github:
+    name: niwa-host_private-github
+  public-github:
+    name: niwa-host_public-github

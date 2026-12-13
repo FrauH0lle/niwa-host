@@ -73,7 +73,7 @@ gptel_rev=$(fetch src/gptel "$GPTEL_REPO" "$GPTEL_BRANCH")
 # are recreated.
 image=localhost/niwa-host:latest
 extra=${EXTRA_PACKAGES:-}
-kit=$(cat Dockerfile install.el compile.el entrypoint.sh | sha256sum | cut -c1-16)
+kit=$(cat Dockerfile install.el compile.el entrypoint.sh github-signer | sha256sum | cut -c1-16)
 if [ -n "$rebuild" ] \
    || ! built=$("$runtime" image inspect --format \
                   '{{index .Config.Labels "niwa-host.extra-packages"}} {{index .Config.Labels "niwa-host.kit"}}' \
