@@ -78,6 +78,12 @@ set_env() { # KEY VALUE
   cat .env.new > .env && rm .env.new
 }
 set_env HOST_UID "$uid"
+# Opt in to a lobby for the host's own Personal workspace (README).
+case ${NIWA_HOST_LOBBY:-} in
+  '') ;;
+  0|1) set_env NIWA_HOST_LOBBY "$NIWA_HOST_LOBBY" ;;
+  *) echo "NIWA_HOST_LOBBY must be 0 or 1" >&2; exit 1 ;;
+esac
 get_env() { (set -a; . ./.env; eval "printf %s \"\${$1:-}\""); }
 if [ -z "$(get_env NIWA_RELAY_HOST_TOKEN)" ]; then
   [ -t 0 ] || { echo "set the relay URL and token in $PWD/.env" >&2; exit 1; }
@@ -186,3 +192,6 @@ nightly at 4:00, repositories sync hourly.  Next, from $PWD (as root or $user):
                         credentials go (likewise git/public)
   ./project             the projects; ./lobby-link HOST NAME for a link
 EOF
+if [ "$(get_env NIWA_HOST_LOBBY)" = 1 ]; then
+  echo "  ./lobby-link private  the owner link of the Personal workspace"
+fi

@@ -1,6 +1,6 @@
-# Headless niwa hosts, one per lobby.  A container is the trust
-# boundary: whoever holds a full or owner lobby link can run commands in
-# it, so the shared public lobbies never see the private projects or login.
+# Headless niwa hosts. A container is the trust boundary: full and owner
+# links admit work with access to the whole container. Use one project per
+# service for per-lobby isolation; never group projects with different trust.
 #
 #   ./deploy HOST               set all of this up on a server
 #   ./update                    clone or pull niwa and gptel, (re)start
@@ -35,6 +35,8 @@ x-host: &host
   # SIGTERM runs kill-emacs, which saves sessions and releases their locks.
   stop_grace_period: 30s
   env_file: .env
+  # NIWA_HOST_LOBBY from .env reaches the container here; only 1 enables the
+  # Personal workspace.  The service's own mounts below stay its alone.
   environment:
     # Each host's Claude login, on its state volume like the Codex one.
     CLAUDE_CONFIG_DIR: /home/niwa/.emacs.d/claude

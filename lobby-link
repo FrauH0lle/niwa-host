@@ -2,22 +2,39 @@
 # Print a project's lobby owner link, and its QR code when qrencode is
 # installed.  Treat it like a password: it can open and create sessions.
 # For colleagues, hand on a full link instead (Invite, in the lobby page).
-# PROJECT may be left out when the host has only one.
+# PROJECT may be left out when the host has only one.  With NIWA_HOST_LOBBY=1
+# in .env, leaving it out prints the host's own owner link (its Personal
+# workspace) instead, waiting for the daemon to start on a fresh host.
 set -eu
 service=${1:?usage: ./lobby-link HOST [PROJECT]}
 . "$(dirname "$0")/common.sh"
 project=${2:-}
-if [ -z "$project" ]; then
-  set -- "$(projects_dir "$service")"/*/
-  [ $# = 1 ] && [ -d "$1" ] ||
-    { echo "which project? see ./project" >&2; exit 1; }
-  project=$(basename "$1")
+link_of() { # ELISP: the owner link, nothing on failure
+  "$runtime" exec "niwa-$service" emacsclient -s niwa -e "$1" 2>/dev/null |
+    tr -d '"'
+}
+if [ -z "$project" ] && [ "${NIWA_HOST_LOBBY:-}" = 1 ]; then
+  tries=${NIWA_LOBBY_LINK_TRIES:-30}
+  while :; do
+    link=$(link_of '(plist-get (niwa-collaboration-host-start) :link-owner)')
+    [ -n "$link" ] && [ "$link" != nil ] && break
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || { echo "niwa-$service has no lobby link yet; see ./compose logs $service" >&2; exit 1; }
+    sleep 2
+  done
+else
+  if [ -z "$project" ]; then
+    set -- "$(projects_dir "$service")"/*/
+    [ $# = 1 ] && [ -d "$1" ] ||
+      { echo "which project? see ./project" >&2; exit 1; }
+    project=$(basename "$1")
+  fi
+  case $project in
+    ''|.*|*[!A-Za-z0-9._-]*) echo "no project $project" >&2; exit 1 ;;
+  esac
+  link=$("$runtime" exec "niwa-$service" emacsclient -s niwa -e \
+    "(plist-get (niwa-collaboration-lobby-start \"/projects/$project\") :link-owner)" \
+    | tr -d '"')
 fi
-case $project in
-  ''|.*|*[!A-Za-z0-9._-]*) echo "no project $project" >&2; exit 1 ;;
-esac
-link=$("$runtime" exec "niwa-$service" emacsclient -s niwa -e \
-  "(plist-get (niwa-collaboration-lobby-start \"/projects/$project\") :link-owner)" \
-  | tr -d '"')
 printf '%s\n' "$link"
 if command -v qrencode >/dev/null; then qrencode -t ansiutf8 "$link"; fi

@@ -1,0 +1,48 @@
+# Optional disposable test hosts. Never inherit another host's mounts or login.
+x-forge: &forge
+  image: localhost/niwa-host:latest
+  pull_policy: never
+  network_mode: host
+  userns_mode: keep-id
+  restart: unless-stopped
+  stop_grace_period: 30s
+  environment:
+    NIWA_RELAY_URL: ${NIWA_RELAY_URL}
+    NIWA_RELAY_HOST_TOKEN: ${NIWA_RELAY_HOST_TOKEN:-}
+    TZ: ${TZ:-UTC}
+    CLAUDE_CONFIG_DIR: /home/niwa/.emacs.d/claude
+    GIT_CONFIG_GLOBAL: /home/niwa/.config/git/config
+
+services:
+  github:
+    <<: *forge
+    container_name: niwa-github
+    hostname: niwa-github
+    env_file: ./git/github/forge.env
+    volumes:
+      - ./projects/github:/projects
+      - github-state:/home/niwa/.emacs.d
+      - github-tools:/home/niwa/tools
+      - ./git/github:/home/niwa/.config/git:ro
+      - ./init.el:/home/niwa/.emacs.d/init.el:ro
+      - ./src:/src:ro
+      - ./profile.sh:/etc/profile.d/niwa-project.sh:ro
+  gitlab:
+    <<: *forge
+    container_name: niwa-gitlab
+    hostname: niwa-gitlab
+    env_file: ./git/gitlab/forge.env
+    volumes:
+      - ./projects/gitlab:/projects
+      - gitlab-state:/home/niwa/.emacs.d
+      - gitlab-tools:/home/niwa/tools
+      - ./git/gitlab:/home/niwa/.config/git:ro
+      - ./init.el:/home/niwa/.emacs.d/init.el:ro
+      - ./src:/src:ro
+      - ./profile.sh:/etc/profile.d/niwa-project.sh:ro
+
+volumes:
+  github-state: {name: niwa-host_github-state}
+  github-tools: {name: niwa-host_github-tools}
+  gitlab-state: {name: niwa-host_gitlab-state}
+  gitlab-tools: {name: niwa-host_gitlab-tools}

@@ -19,6 +19,12 @@ if [ "$(id -un)" != "$owner" ]; then
 fi
 
 set -a; . ./.env; set +a
+# Opt-in browser-first host (README, "A host with its own lobby"): unset or 0
+# changes nothing.
+case ${NIWA_HOST_LOBBY:-} in
+  ''|0|1) ;;
+  *) echo "NIWA_HOST_LOBBY must be 1 or unset" >&2; exit 1 ;;
+esac
 runtime=${CONTAINER:-$(command -v podman >/dev/null && echo podman || echo docker)}
 
 if [ "$runtime" = podman ]; then
@@ -38,6 +44,9 @@ fi
 # projects' reference mounts too.
 [ -e compose.refs.yaml ] || echo "services: {}" > compose.refs.yaml
 export COMPOSE_FILE=compose.yaml:compose.refs.yaml
+if [ "${FORGE_TESTS:-0}" = 1 ]; then
+  COMPOSE_FILE=compose.yaml:compose.forges.yaml:compose.refs.yaml
+fi
 
 # The hosts are compose's services.  Each serves a directory of projects,
 # <HOST>_PROJECTS in .env.
@@ -59,6 +68,16 @@ prepare_mounts() {
       mkdir -p "refs/$host/$name" "$(projects_dir "$host")/$name/refs"
     done
   for host in $(hosts); do
+    # The daemon creates the Personal workspace in the host's projects
+    # directory, so it must exist and belong to the container's user.
+    if [ "${NIWA_HOST_LOBBY:-}" = 1 ]; then
+      dir=$(projects_dir "$host")
+      mkdir -p "$dir"
+      [ "$(stat -c %u "$dir")" = "${HOST_UID:-1000}" ] && [ -w "$dir" ] || {
+        echo "$dir must be writable by uid ${HOST_UID:-1000} (HOST_UID)" >&2
+        exit 1
+      }
+    fi
     [ ! -e "git/$host/config" ] || continue
     mkdir -p "git/$host"
     sed "s/HOST/$host/g" > "git/$host/config" <<'EOF'

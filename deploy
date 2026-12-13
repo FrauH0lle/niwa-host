@@ -10,6 +10,9 @@ set -eu
 target=${1:?usage: ./deploy [user@]host}
 case $target in *@*) ;; *) target=root@$target ;; esac
 user=${NIWA_USER:-niwa}
+# NIWA_HOST_LOBBY=1 ./deploy ...: the host serves a Personal workspace.
+lobby=${NIWA_HOST_LOBBY:-}
+case $lobby in ''|0|1) ;; *) echo "NIWA_HOST_LOBBY must be 0 or 1" >&2; exit 1 ;; esac
 cd "$(dirname "$0")"
 
 sudo=
@@ -35,4 +38,4 @@ ssh -t "$@" "$sudo sh -euc '
   id -u $user >/dev/null 2>&1 || useradd -m -s /bin/bash $user
   dir=\$(getent passwd $user | cut -d: -f6)/niwa-host
   mkdir -p \$dir && cp -R $staging/. \$dir && rm -rf $staging
-  exec env NIWA_USER=$user \$dir/setup'"
+  exec env NIWA_USER=$user NIWA_HOST_LOBBY=$lobby \$dir/setup'"

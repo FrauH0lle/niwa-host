@@ -13,6 +13,7 @@
 
 ;; Packages are native-compiled in the background on first load; their
 ;; warnings are about load order, not about this host.
+(defvar native-comp-async-report-warnings-errors)
 (setq native-comp-async-report-warnings-errors 'silent)
 
 ;; Unattended turns allocate heavily; at the default threshold the GC storms
@@ -55,7 +56,7 @@
       gptel-backend
       (gptel-make-openai-oauth "Codex"
         :header #'+gptel--codex-header
-        :models '((gpt-6.2-astra
+        :models '((gpt-6.3-astra
                    :description "The very best model for coding and agentic tasks"
                    :capabilities (media tool-use json url responses-api)
                    :reasoning-effort (member low medium high xhigh max)
@@ -94,11 +95,12 @@
 (defvar niwa-user-dir)
 (setq niwa-user-dir (expand-file-name "niwa/" user-emacs-directory))
 (require 'niwa)
-(setq niwa-empty-tag-query-matches-all nil
-      niwa-permission-reviewer 'auto
-      niwa-permission-mode 'edits
-      ;; Sessions are the host's history; never clean them up by age.
-      niwa-session-max-age-days nil
+(eval-when-compile
+  (require 'niwa-session-catalog)
+  (require 'niwa-memory-decision)
+  (require 'niwa-collaboration))
+;; Sessions are the host's history; never clean them up by age.
+(setq niwa-session-max-age-days nil
       niwa-memory-consolidation-mode 'auto
       niwa-collaboration-relay-url (getenv "NIWA_RELAY_URL")
       niwa-collaboration-relay-host-token
@@ -107,87 +109,95 @@
 ;; Child processes must not inherit the relay credential.
 (setenv "NIWA_RELAY_HOST_TOKEN" nil)
 (niwa-install)
+;; This profile manages startup explicitly.  Turning the opt-in off must
+;; also suppress the desktop's automatic restart of a previously live host.
+(remove-hook 'emacs-startup-hook #'niwa--restore-host-lobby)
 
-;; The repositories in /projects are workspaces: the model branches, commits
-;; and pulls there, all of which write .git.  niwa keeps .git read-only
-;; so that a planted hook or config cannot run when git is used outside the
-;; sandbox; here that outside is this container, which whoever holds a full
-;; lobby link can already command, and the server's scripts never run git
-;; in these repositories (`./project refresh' syncs them in here).
-(require 'niwa-permission-rules)
-(setq niwa-protected-paths
-      (assoc-delete-all "**/.git/**" (copy-tree niwa-protected-paths)))
-;; Fetching and pulling need the network, which commands lack by default.
-;; Pushing still asks for it, so the reviewer sees what leaves the host.
-(dolist (command '("git fetch" "git pull" "git -C * fetch" "git -C * pull"))
-  (dolist (pattern (list command (concat command " *")))
-    (add-to-list 'niwa-permission-rules
-                 `("Bash" :pattern ,pattern :network t :action allow) t)))
-;; Installing with uv and npm needs the network too, and may write the
-;; tools volume: uv's Pythons and tools and `npm install -g' go there
-;; (Dockerfile), outside the projects.  What a package's install scripts do
-;; with that network is up to the package; `uv run', `npx' and `npm run'
-;; still ask for it.
-(dolist (command '("uv sync" "uv lock" "uv add" "uv remove" "uv venv"
-                   "uv pip install" "uv pip sync" "uv python install"
-                   "uv tool install" "uv tool upgrade"
-                   "npm install" "npm i" "npm ci" "npm update"))
-  (dolist (pattern (list command (concat command " *")))
-    (add-to-list 'niwa-permission-rules
-                 `("Bash" :pattern ,pattern :network t
-                   :file-system ((:path "/home/niwa/tools" :access write
-                                  :recursive t))
-                   :action allow)
-                 t)))
-
-;; Struct setters must be available when the preset body is expanded.
+;; The preset macro and struct setters must be available during compilation.
+(require 'niwa-presets)
 (require 'gptel-request)
-(niwa-define-preset niwa-gpt6
-    :description "GPT-6: 6.2 Sol lead/workers, 6.2 Astra review, Luna exploration"
-    :parents (niwa-implement)
-    :backend "Codex"
-    :model 'gpt-6.2-sol
-    :reasoning-effort 'high
-    :model-tiers
-    ((fast :provider "Codex:gpt-6-luna" :effort xhigh)
-     (balanced :provider "Codex:gpt-6.2-sol" :effort high)
-     (strong :provider "Codex:gpt-6.2-astra" :effort high))
-    :model-workloads
-    ((planning :tier balanced :effort xhigh)
-     (plan-implementation :tier balanced)
-     (goal-review :tier balanced :effort xhigh)
-     (worker :tier balanced)
-     (explorer :tier fast)
-     (verifier :tier balanced)
-     (reviewer :tier strong)
-     (naming :tier fast :effort none)
-     (guardian :tier balanced :effort low)
-     ;; Buddy may need to understand complex code, not just write suggestions.
-     (buddy :tier balanced :effort high)
-     (journal :tier balanced :effort medium)
-     (memory :tier balanced :effort medium)
-     (summarization :tier balanced :effort medium)))
-(setq niwa-default-chat-preset 'implement)
-(setf (alist-get 'implement niwa-action-preset-alist) 'niwa-gpt6)
+(defvar niwa-host--hosted-models (equal (getenv "NIWA_HOST_LOBBY") "1")
+  "Non-nil when the owner picks providers in the browser (hosted profile).")
 
-;; Report-only Dependabot pilot (always-on map, Phase 0): the run can fetch
-;; and notify but has no file, shell or Eval tools, so injected text in a PR
-;; finds nothing on the host to read or send.
-(niwa-define-preset dependabot-watch
-    :description "Report-only Dependabot watch: WebFetch and Notify only"
-    :parents (niwa-gpt6)
-    :model 'gpt-6-luna
-    :reasoning-effort 'medium
-    :tools ((:tool "WebFetch") (:tool "Notify")))
+(if niwa-host--hosted-models
+    ;; The owner's provider choice governs every role (`niwa-model-defaults'),
+    ;; so no preset pins Codex and no launch menu limits launches to it.  A
+    ;; Claude default must never start a Codex worker.
+    (progn
+      (require 'niwa-model-defaults)
+      (require 'niwa-launch-policy)
+      ;; API-key providers an owner can enable under Account.  A key stored
+      ;; there wins; otherwise the environment's, if any.
+      (require 'gptel-anthropic)
+      (gptel-make-openai "OpenAI" :stream t :key (lambda () (getenv "OPENAI_API_KEY")))
+      (gptel-make-anthropic "Anthropic" :stream t
+                            :key (lambda () (getenv "ANTHROPIC_API_KEY")))
+      (setq niwa-model-defaults-hosted t
+            ;; Inbox classification and delegated launches name a preset;
+            ;; the launch menu itself follows the owner's providers.
+            niwa-launch-default-preset 'niwa-implement)
+      (niwa-define-preset dependabot-watch
+        :description "Report-only Dependabot watch: WebFetch and Notify only"
+        :parents (niwa-implement)
+        :reasoning-effort 'medium
+        :tools ((:tool "WebFetch") (:tool "Notify"))))
+  (progn
+  (niwa-define-preset niwa-gpt6
+      :description "GPT-6: 6.2 Sol lead/workers, 6.3 Astra review, Luna exploration"
+      :parents (niwa-implement)
+      :backend "Codex"
+      :model 'gpt-6.2-sol
+      :reasoning-effort 'high
+      :model-tiers
+      ((fast :provider "Codex:gpt-6-luna" :effort xhigh)
+       (balanced :provider "Codex:gpt-6.2-sol" :effort high)
+       (strong :provider "Codex:gpt-6.3-astra" :effort high))
+      :model-workloads
+      ((planning :tier balanced :effort xhigh)
+       (plan-implementation :tier balanced)
+       (goal-review :tier balanced :effort xhigh)
+       (worker :tier balanced)
+       (explorer :tier fast)
+       (verifier :tier balanced)
+       (reviewer :tier strong)
+       (naming :tier fast :effort none)
+       ;; Buddy may need to understand complex code, not just write suggestions.
+       (buddy :tier balanced :effort high)
+       (journal :tier balanced :effort medium)
+       (memory :tier balanced :effort medium)
+       (summarization :tier balanced :effort medium)))
+  (setq niwa-default-chat-preset 'implement)
+  (setf (alist-get 'implement niwa-action-preset-alist) 'niwa-gpt6)
 
+  ;; Inbox and delegated tasks resolve independently of the browser session.
+  (require 'niwa-launch-policy)
+  (setq niwa-launch-default-preset 'niwa-gpt6
+        niwa-launch-menu '((niwa-gpt6 "Codex:gpt-6.2-sol" "Codex:gpt-6.3-astra"
+                                      "Codex:gpt-6-luna")))
+
+  ;; Report-only Dependabot pilot (always-on map, Phase 0): the run can fetch
+  ;; and notify but has no file, shell or Eval tools, so injected text in a PR
+  ;; finds nothing on the host to read or send.
+  (niwa-define-preset dependabot-watch
+      :description "Report-only Dependabot watch: WebFetch and Notify only"
+      :parents (niwa-gpt6)
+      :model 'gpt-6-luna
+      :reasoning-effort 'medium
+      :tools ((:tool "WebFetch") (:tool "Notify")))))
 
 ;;
 ;;; Lobby
 
 (require 'niwa-collaboration-lobby)
+(require 'niwa-connector-settings)
 
-;; Full links, the ones passed to colleagues, get the same skills and
-;; commands as owner links; unsafe commands stay refused for both.
+;; Set only in the GitLab service's forge.env. Replace the package default
+;; rather than offering the same credential to two GitLab origins.
+(when-let* ((origin (getenv "NIWA_GITLAB_ORIGIN")))
+  (setf (alist-get "gitlab" niwa-connections-browser-destinations nil nil #'equal)
+        (list origin)))
+
+;; Enable skills for both posting-capable lobby roles.
 (setq niwa-collaboration-guest-skills '((full . t) (owner . t)))
 
 (defun niwa-host-open-lobbies ()
@@ -197,9 +207,18 @@ one stray directory does not keep the others' lobbies closed."
   (dolist (dir (directory-files "/projects" t "\\`[^.]"))
     (when (file-directory-p dir)
       (condition-case err
-          (niwa-collaboration-lobby-start dir)
-        (error (message "No lobby for %s: %s"
+          (let ((lobby (niwa-collaboration-lobby-start dir)))
+            ;; Resume accepted connections even if no browser reconnects.
+            (niwa-connections-activate-workspace (plist-get lobby :workspace)))
+        (error (message "Lobby or connection startup failed for %s: %s"
                         dir (error-message-string err)))))))
+
+(when niwa-host--hosted-models
+  (require 'niwa-collaboration-host)
+  (setq niwa-collaboration-host-directory "/projects/")
+  (niwa-collaboration-host-start)
+  (unless (seq-some #'file-directory-p (directory-files "/projects" t "\\`[^.]"))
+    (niwa-collaboration-host-create "Personal")))
 
 (niwa-host-open-lobbies)
 
@@ -207,9 +226,6 @@ one stray directory does not keep the others' lobbies closed."
   "Return non-nil while restarting would interrupt niwa work here.
 `./update' asks this before restarting the daemon.  Besides running turns,
 niwa counts idle sessions with a live command or Monitor and active Goals."
-  ;; Older niwa lacks the restart predicate; fall back to running turns.
-  (if (fboundp (quote niwa-restart-unsafe-p))
-      (niwa-restart-unsafe-p)
-    (niwa-busy-p)))
+  (niwa-restart-unsafe-p))
 
 ;;; init.el ends here

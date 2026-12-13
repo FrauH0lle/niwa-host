@@ -4,11 +4,15 @@ Headless Emacs daemons in containers. Each keeps a niwa lobby open on
 a collaboration relay for every one of its projects; a lobby link is a
 bookmark that survives restarts and lists, opens and creates sessions.
 
-Two hosts: `private` (only you) and `public` (shareable). A host's container
-is the trust boundary: a full or owner link to any of its lobbies lets the
-holder run commands inside that container, which sees all of the host's
-projects. So the public host never sees the private projects or your private
-Codex login. Each host has its own state volume and login.
+Use the connector-enabled Niwa and matching relay viewer (tested with
+`0909c90a`). Reload browser tabs after updating the relay.
+
+A lobby's container is the trust boundary. Admitted work can use the
+container's files, credentials, and network without per-command prompts.
+Use one project per container for per-lobby isolation. The example `private`
+and `public` services have separate project mounts, state, and logins. If a
+service has multiple projects, full and owner links to any of its lobbies
+admit work with access to **all** of them. Group only equally trusted projects.
 
 The scripts use Podman when it is installed and Docker otherwise; set
 `CONTAINER=docker` to choose explicitly.
@@ -87,8 +91,7 @@ key only.
 
    Scan the QR code with your phone and bookmark the page. For
    colleagues, open a public lobby, tap **Invite** and pass on the full
-   link, never the owner link: an owner link can also create sessions and
-   switch to full-auto.
+   link, never the owner link: it also grants session creation.
 
 The scripts work as root too: they switch to the folder's owner, since
 rootless containers are only visible to the user that runs them. For
@@ -147,9 +150,9 @@ file browser and the model's search.
 
 **Instructions.** `add` and `clone` copy `project-agents.md` into the
 project as `AGENTS.local.md`, which niwa reads after `AGENTS.md`: pull
-before changing anything, one branch per change, push it for a pull or
-merge request, and ask whom to commit as. List the people who commit
-there; an existing `AGENTS.local.md` is left alone. For a project from
+before changing anything, one branch per change, no commit, push or post
+until the owner has reviewed it and approved the exact destination, and ask
+whom to commit as. An existing `AGENTS.local.md` is left alone. For a project from
 before, copy it in by hand:
 
 ```sh
@@ -180,40 +183,36 @@ unpushed commits is never touched. In between, the model pulls before it
 starts. Git never runs on these repositories outside the container: the
 model can change their hooks and config.
 
-**Permissions.** niwa keeps `.git` read-only for the model's commands
-by default; `init.el` lifts that on the hosts, since the container is the
-boundary. `git fetch` and `git pull` get network access without asking;
-`git push` asks for it, so the reviewer (or you) sees it first.
-
 ### Software the model needs
 
 The model has no root in the containers, and they are recreated every
 night, so whatever it installed with pacman would vanish anyway.
 
-- **Python and Node packages** it installs itself, with uv and npm:
+- **Python, Node and scientific packages** it installs itself, with uv,
+  npm and micromamba:
   `uv sync`, `uv add`, `uv pip install`, `uv python install`, `uv tool
-  install`, `npm install`, `npm ci` and the like get network access
-  without asking (`init.el`). Project environments land in the project
-  (`.venv`, `node_modules`); uv's Pythons and tools and `npm install -g`
-  land on the host's tools volume (`~/tools`), which only those commands
-  may write and which survives the recreate. `uv run`, `npx` and `npm
-  run` still ask for the network. Any other binary goes in `~/tools/bin`,
-  first on `PATH`; downloading it there needs network and write access
-  requested for that command. The rules hold on both hosts: whoever
-  holds a full link to a public lobby can have packages installed too,
-  install scripts included.
+  install`, `npm install`, `npm ci` and `micromamba create` use the
+  container's network access. Project environments land in the project
+  (`.venv`, `node_modules`); uv's Pythons and tools, `npm install -g` and
+  micromamba's environments (`~/tools/mamba`) land on the writable tools
+  volume (`~/tools`), which survives the recreate. Put other binaries in
+  `~/tools/bin`, first on `PATH`. A project that needs R or compiled
+  libraries keeps an `environment.yml` (and an `environment.lock` from
+  `micromamba env export -n NAME --explicit --md5`) in the repository, so removing the
+  volume only means running `micromamba create` again. Pandoc is in the
+  image for document conversion, without a PDF engine. micromamba is pinned
+  by the `MICROMAMBA_VERSION` default in the `Dockerfile`; raise it to update.
 - **Their configuration and state** is per project. A command started
   in a project keeps what its programs save under the XDG base
   directories (`~/.config`, `~/.local/share`, `~/.local/state`,
   `~/.cache`) in that project's `.xdg/` instead (`profile.sh`), so a
-  `glab auth login` in one project is not the login in another, and it
-  survives the recreate. `./project add` and `./update` list `/.xdg/` in
+  `glab auth login` persists for that project. This applies to login shells,
+  not read-only or draft Bash calls, and does not isolate credentials.
+  `./project add` and `./update` list `/.xdg/` in
   the project's `.git/info/exclude`, so logins there are never committed.
   Edit them in `projects/HOST/NAME/.xdg/` on the server, or let the model
-  log in from the project. Programs that ignore XDG and write elsewhere
-  in the home fail, since it is read-only for the model's commands; most
-  have a variable for their directory, which goes in `profile.sh`. Git
-  keeps the host's configuration (`GIT_CONFIG_GLOBAL` in `compose.yaml`).
+  log in from the project. Programs that ignore XDG use their own paths.
+  Git keeps the host's configuration (`GIT_CONFIG_GLOBAL` in `compose.yaml`).
 - **System packages** you add to the image: list them in
   `EXTRA_PACKAGES` in `.env` (Arch package names) and run `./update`,
   which rebuilds the image when the list changed.
@@ -226,8 +225,7 @@ throws away what the model installed there.
 Where the model should read a repository but never change it, make it a
 reference instead. References are clones in `refs/HOST/NAME/`, outside the
 projects, and the container sees them read-only at `refs/` inside the
-project. A read-only mount holds even in Full Access, which niwa's own
-read-only paths do not:
+project:
 
 ```sh
 ./project ref public website git@github.com:example/api.git
@@ -257,8 +255,98 @@ instructions in the project that mention it:
 ./project clone public website git@github.com:example/api.git
 ```
 
-Another host, i.e. another trust boundary with its own Codex login, is
-another service in `compose.yaml` like `public`, with its own volume.
+For another isolated lobby, add a service like `public` in `compose.yaml`
+with its own project mount, state and tools volumes, and scoped credentials.
+Give it a unique container name, hostname and `git/HOST` directory. Only
+the person administering that service should receive its owner link. From
+an empty session, use **Session settings → Account** to sign in to Codex or
+Claude Code. Sign-in replaces that provider's login for the **whole daemon**.
+The host's `niwa-gpt6` preset and delegated launches use Codex even if the
+lead model changes. Other providers need a matching host preset and launch
+menu. API keys require host setup; never enter them in chat or shared `.env`.
+
+### A host with its own lobby
+
+Set `NIWA_HOST_LOBBY=1` in `.env` (or run `NIWA_HOST_LOBBY=1 ./deploy HOST`,
+which `./setup` stores there) for a fresh machine that serves one person.
+After `./update`, each host starts a **Personal** workspace in its projects
+directory when it has none, and `./lobby-link HOST` with no project prints the
+host's owner link, waiting up to a minute for a fresh daemon. Treat it like
+a password. Projects given by name keep working as before. Unset or `0`
+changes nothing. `./update` creates the projects directory and refuses to
+start when it is not owned by `HOST_UID`, the container's user.
+
+The flag shares nothing between services: each keeps its own state, tools and
+git credentials volumes and its own projects, and the login there, with the
+quota it uses, is that host's alone.
+
+### Inbox and Outbox
+
+For two independent test hosts on Podman, as the deployment user create
+the following files once, set `FORGE_TESTS=1` in `.env`, then run `./update`:
+
+```sh
+mkdir -p git/github git/gitlab
+(umask 077; touch git/github/forge.env git/gitlab/forge.env)
+```
+
+This adds `github` and `gitlab` to normal host management. Each service
+loads only its own `forge.env` in addition to the explicit settings in
+`compose.forges.yaml`. Recreate the idle service after changing its file.
+To retire both, pause their connections and stop the idle services with
+`./compose stop github gitlab` **before** removing `FORGE_TESTS`. Their
+state volumes and projects remain on disk.
+
+Use a dedicated service with a disposable clone, not a shared public host.
+The host resumes accepted, enabled connections at lobby startup. Installing
+a package alone does not start polling. An admitted author can direct work
+with the container's access. Reviewed replies do **not** gate shell commands,
+Git pushes or API calls.
+
+1. Provide only that service's credentials. GitHub reads `GITHUB_TOKEN` or
+   `gh auth token`; GitLab reads `GITLAB_TOKEN` for a single HTTPS origin.
+   A service-specific environment file is visible to the daemon and its
+   tools. For connector-only credentials, use a separate account or container
+   with a wrapped connector command, as described in Niwa's
+   [provider guide](https://github.com/FrauH0lle/niwa.el/blob/master/docs/workspace-providers.md).
+   Never put tokens in connection JSON, command arguments or project files.
+   For self-hosted GitLab, set `NIWA_GITLAB_ORIGIN=https://gitlab.example.org`
+   in `git/gitlab/forge.env` before recreating the service. This replaces
+   GitLab.com for new browser connections. Use an HTTPS origin without a
+   trailing slash or project path. It does not start polling or limit shell access.
+2. `./attach HOST`, then `M-x niwa-connector-install` with
+   `/src/niwa/connectors/github` or `/src/niwa/connectors/gitlab`. For an older
+   installed snapshot, pause connections before `M-x niwa-connector-update`.
+   In the project's owner lobby choose **Connections → + Add connection**
+   (or `M-x niwa-connections` in its project directory). Use one connection
+   per repository, only the tester's numeric account ID, no broad membership
+   admission, and **Draft only**. Test credentials and metadata before saving;
+   accepting and saving an enabled connection starts polling.
+3. Before testing publication, protect the default branch and authorize the
+   test bot identity, feature branch push and draft PR/MR creation in that
+   clone's `AGENTS.local.md`. The default template asks who to commit as and
+   leaves commit and push to the owner's reviewed approval. Provide scoped Git write access and a PR/MR API
+   client separately; connectors only post replies. Disable auto-merge.
+
+### Live acceptance on each forge
+
+After the first successful poll, open a **new** issue: “@BOT add a `--version`
+flag to the example CLI with a test. Push one feature branch and open a draft
+PR/MR referencing this issue. Do not merge. Stage a reply with the link.”
+
+| Next action | Expected result |
+|---|---|
+| Comment on the issue without mentioning the bot: “Also accept `-V`.” | Same task, same branch and PR/MR, updated tests. |
+| On the PR/MR, post “@BOT include the program name; update this branch.” | A separate thread, not an automatic continuation. Verify the existing branch changes, no second PR/MR. Avoid concurrent edits from the issue task. |
+| Add an inline follow-up on that bound PR/MR. | No mention needed. GitHub review summaries alone and GitLab internal notes do not count. |
+| Try an unlisted author, then edit an old comment. | Neither starts work. |
+| Switch to Reviewed; reject one draft and approve a fresh one. | No rejected post; exactly one approved reply on its source thread, no self-trigger. |
+| Close the browser, post a follow-up, then reconnect. Restart an idle host. | One update, no duplicate reply after restart. |
+| Close the issue and pause the connection. | Binding ends on observed closure; wait for that poll before pausing. No new polling while paused. |
+
+Inspect the forge itself for commits, test results and post counts. If a send
+is uncertain, check the thread and Outbox before retrying. Revoke test tokens
+after the run.
 
 ### If something goes wrong
 
@@ -286,7 +374,7 @@ another service in `compose.yaml` like `public`, with its own volume.
 - **`./setup` says Podman does not work:** check the nesting feature
   (and, if the container's storage cannot do overlayfs, the fuse
   feature), restart the container and run `./deploy` again.
-- **A project has no lobby:** `./compose logs public | grep "No lobby"`.
+- **A project has no lobby:** `./compose logs public | grep 'Lobby or connection startup failed'`.
 - **A session is refused with "needs a decision in Emacs":** open it once
   via `./attach private`. A crash leaves session locks behind;
   `./compose stop` shuts down cleanly and releases them.
