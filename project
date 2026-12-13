@@ -181,7 +181,7 @@ case ${1:-list} in
 
   ref)
     # Context for the model, not a workspace: the container sees the clone
-    # read-only, so not even Full Access can change it.
+    # on a read-only mount.
     [ $# -ge 4 ] || usage
     dir=$(project_dir "$2" "$3")
     [ -d "$dir" ] || die "$2 has no project $3"
