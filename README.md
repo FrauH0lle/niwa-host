@@ -280,6 +280,37 @@ The flag shares nothing between services: each keeps its own state, tools and
 git credentials volumes and its own projects, and the login there, with the
 quota it uses, is that host's alone.
 
+### Running a host for one person
+
+Each person gets their own host: their own model login, GitHub connection and
+project files, shared with no one else. Use a machine you trust; as the
+administrator you can reach everything on it.
+
+**Provision a new person's host.** On a fresh machine, run
+`NIWA_HOST_LOBBY=1 ./deploy HOST`, then `./lobby-link private`. To let them
+connect GitHub from the browser, store the shared GitHub App once with
+`./github-app private CLIENT_ID < app-private-key.pem`. The key goes where the
+AI's commands cannot read it; delete your copy of the file afterwards. Do
+not sign in to a model or Git yourself: the person does that in the browser.
+
+**Send the owner link.** Send the link from `./lobby-link private` to the
+person alone, in a private message. Whoever holds it controls that host, so
+never post it in a channel or ticket. Tell them it is theirs, that you as
+administrator can still reach the host, and to ask you for a new link if it
+leaks.
+
+**Rotate the link.** If a link has leaked or the person asks: run
+`./lobby-link private --rotate`. The old link stops working, and the command
+prints the new one to send privately. Their workspaces, files and model
+login stay.
+
+**Remove a host.** Export or keep whatever the person wants first. Then
+`./compose down`, and delete the host's volumes (`podman volume rm
+niwa-host_private-state niwa-host_private-tools niwa-host_private-github`) and its
+projects directory. That erases their model login, the stored GitHub key and
+all their files; it cannot be undone. Also delete the GitHub App's
+installation from the person's repository on GitHub.
+
 ### Inbox and Outbox
 
 For two independent test hosts on Podman, as the deployment user create

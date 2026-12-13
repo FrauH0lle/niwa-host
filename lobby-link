@@ -5,10 +5,18 @@
 # PROJECT may be left out when the host has only one.  With NIWA_HOST_LOBBY=1
 # in .env, leaving it out prints the host's own owner link (its Personal
 # workspace) instead, waiting for the daemon to start on a fresh host.
+# `./lobby-link HOST --rotate` replaces that link.
 set -eu
 service=${1:?usage: ./lobby-link HOST [PROJECT]}
 . "$(dirname "$0")/common.sh"
 project=${2:-}
+# --rotate: a new host owner link; the old one stops working.  Workspaces and
+# their own links stay.
+if [ "$project" = --rotate ] && [ "${NIWA_HOST_LOBBY:-}" = 1 ]; then
+  project=
+  "$runtime" exec "niwa-$service" rm -f /home/niwa/.emacs.d/niwa/host-lobby.eld
+  "$runtime" compose restart "$service" >/dev/null 2>&1
+fi
 link_of() { # ELISP: the owner link, nothing on failure
   "$runtime" exec "niwa-$service" emacsclient -s niwa -e "$1" 2>/dev/null |
     tr -d '"'

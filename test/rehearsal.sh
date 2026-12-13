@@ -29,7 +29,7 @@ trap cleanup EXIT
 
 # Kit files only; the .env carries a stub relay and no credentials.
 cd "$src"
-cp common.sh compose lobby-link init.el profile.sh "$w/"
+cp common.sh compose lobby-link github-app init.el profile.sh "$w/"
 # Unique names and volumes, no host network (nothing listens or connects).
 sed -e "s|localhost/niwa-host:latest|$image|" -e "s|niwa-host_|$p-|" \
     -e "s|container_name: niwa-|container_name: $p-|" \
@@ -157,6 +157,29 @@ if [ "$lobby" = 1 ]; then
     done
   done
   [ "$(link_hash private)" = "$a" ] || fail 'link changed after disabling and re-enabling host'
+  # A dummy GitHub App on private only (nothing real, no network).  The
+  # helper is then configured there, and the daemon's own uid, which is also the
+  # model's, can open neither the key nor the tokens, nor see them in its environment.
+  openssl genrsa 2048 2>/dev/null | ./github-app private dummyclientid >/dev/null || fail 'github-app'
+  podman exec -u root "$p-private" sh -c 'echo t > /var/lib/niwa-github/tokens/o-r.json; chown niwa-app:niwa /var/lib/niwa-github/tokens/o-r.json'
+  ./compose restart >/dev/null 2>&1
+  for h in private public; do wait_for $h '(featurep (quote niwa))'; check $h; done
+  [ "$(ec private '(and niwa-github-onboarding-command t)')" = t ] || fail 'private: GitHub helper not configured'
+  [ "$(ec public '(bound-and-true-p niwa-github-onboarding-command)')" = nil ] || fail 'public: GitHub helper configured without an App'
+  [ "$(ec private '(list (file-readable-p "/var/lib/niwa-github/key.pem") (file-readable-p "/var/lib/niwa-github/tokens/o-r.json") (file-accessible-directory-p "/var/lib/niwa-github/tokens") (seq-filter (lambda (e) (string-match-p "GITHUB\\|APP_KEY\\|PEM\\|TOKEN=" e)) process-environment))')" = '(nil nil nil nil)' ] ||
+    fail 'private: the daemon uid reaches the App key or tokens'
+  podman exec -u niwa "$p-private" sh -c 'cat /var/lib/niwa-github/key.pem; ls /var/lib/niwa-github/tokens' >/dev/null 2>&1 && fail 'private: a task shell reads the App key or tokens'
+  # Two owners: the other host has no App files, no workspace of this one, its own link.
+  podman exec "$p-private" touch /projects/Personal/only-private
+  podman exec "$p-public" sh -c 'test ! -e /var/lib/niwa-github/key.pem && test ! -e /projects/Personal/only-private && test -z "$(ls /var/lib/niwa-github/tokens 2>/dev/null)"' ||
+    fail 'public sees private files'
+  [ "$(link_hash private)" = "$a" ] && [ "$(link_hash public)" != "$a" ] || fail 'owner links changed or shared after the App was added'
+  # Rotation replaces one host's owner link only; its workspaces stay.
+  b=$(link_hash public)
+  ./lobby-link private --rotate >/dev/null || fail 'rotate'
+  for h in private public; do wait_for $h '(featurep (quote niwa))'; check $h; done
+  [ "$(link_hash private)" != "$a" ] && [ "$(link_hash public)" = "$b" ] || fail 'rotation did not replace only private link'
+  [ -e projects/private/Personal/only-private ] || fail 'rotation lost a workspace'
 else
   for h in private public; do check $h; done
 fi
