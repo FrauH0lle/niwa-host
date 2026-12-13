@@ -293,6 +293,14 @@ connect GitHub from the browser, store the shared GitHub App once with
 AI's commands cannot read it; delete your copy of the file afterwards. Do
 not sign in to a model or Git yourself: the person does that in the browser.
 
+**Where the GitHub files are.** Inside the host, `/var/lib/niwa-github` holds the
+App key and renewed tokens, and only the host's separate signer account can
+open it; the connector runs as that account too. When the signer has
+something for Niwa to use, such as a repository copy, it puts it in
+`/var/lib/niwa-handoff`, which Niwa can read and clear. Files there older than
+an hour are deleted the next time the signer runs, and the directory starts
+empty after every nightly recreate. Do not put anything else in either place.
+
 **Send the owner link.** Send the link from `./lobby-link private` to the
 person alone, in a private message. Whoever holds it controls that host, so
 never post it in a channel or ticket. Tell them it is theirs, that you as

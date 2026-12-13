@@ -169,6 +169,18 @@ if [ "$lobby" = 1 ]; then
   [ "$(ec private '(list (file-readable-p "/var/lib/niwa-github/key.pem") (file-readable-p "/var/lib/niwa-github/tokens/o-r.json") (file-accessible-directory-p "/var/lib/niwa-github/tokens") (seq-filter (lambda (e) (string-match-p "GITHUB\\|APP_KEY\\|PEM\\|TOKEN=" e)) process-environment))')" = '(nil nil nil nil)' ] ||
     fail 'private: the daemon uid reaches the App key or tokens'
   podman exec -u niwa "$p-private" sh -c 'cat /var/lib/niwa-github/key.pem; ls /var/lib/niwa-github/tokens' >/dev/null 2>&1 && fail 'private: a task shell reads the App key or tokens'
+  # The installed connector runs as the signer: its process is niwa-app, and the
+  # task shell still reaches no token after it started.
+  grep -q '/opt/niwa-app/signer","connector' <(podman exec "$p-private" cat /home/niwa/.emacs.d/niwa/connectors/github/niwa-connector.json) ||
+    fail 'private: the GitHub connector is not wrapped to run as the signer'
+  ec private '(let ((v (make-hash-table :test (quote equal)))) (puthash "repository" "o/r" v) (niwa-connector-start (niwa-workspace-for-directory "/projects/Personal") "e2" (niwa-connector-read-package (niwa-connector--installed-root "github")) v) t)' >/dev/null
+  for i in $(seq 20); do
+    [ "$(podman exec "$p-private" ps -eo user:20,args | awk '$2 == "python3" && /connector\/main.py/ {print $1}' | head -1)" = niwa-app ] && break
+    [ "$i" -lt 20 ] || fail 'private: the running GitHub connector is not uid niwa-app'; sleep 1
+  done
+  podman exec -u niwa "$p-private" sh -c 'cat /var/lib/niwa-github/tokens/o-r.json; ls /var/lib/niwa-github/tokens' >/dev/null 2>&1 &&
+    fail 'private: a task shell reads the tokens while the connector runs'
+  ec private '(progn (niwa-connector-stop (niwa-workspace-for-directory "/projects/Personal") "e2") t)' >/dev/null
   # Two owners: the other host has no App files, no workspace of this one, its own link.
   podman exec "$p-private" touch /projects/Personal/only-private
   podman exec "$p-public" sh -c 'test ! -e /var/lib/niwa-github/key.pem && test ! -e /projects/Personal/only-private && test -z "$(ls /var/lib/niwa-github/tokens 2>/dev/null)"' ||

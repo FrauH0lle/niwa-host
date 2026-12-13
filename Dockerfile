@@ -41,9 +41,10 @@ RUN useradd -m -u "$HOST_UID" -s /bin/bash niwa \
 # The GitHub App's signer: a second account that holds the App key and the
 # renewed tokens (a volume at /var/lib/niwa-github), which the model's
 # commands, running as niwa, cannot read.  niwa may run only its two helper
-# modes as that account (README, "Connect GitHub").
+# modes as that account.  /var/lib/niwa-handoff is where it hands files to niwa.
 RUN useradd -r -M -g niwa -s /usr/bin/nologin niwa-app \
  && install -d -o niwa-app -g niwa -m 0711 /var/lib/niwa-github \
+ && install -d -o niwa-app -g niwa -m 0775 /var/lib/niwa-handoff \
  && echo 'niwa ALL=(niwa-app) NOPASSWD: /opt/niwa-app/signer onboarding, /opt/niwa-app/signer connector' \
       > /etc/sudoers.d/niwa-app && chmod 440 /etc/sudoers.d/niwa-app
 COPY --chmod=0755 github-signer /opt/niwa-app/signer

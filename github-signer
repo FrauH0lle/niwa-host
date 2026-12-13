@@ -3,12 +3,15 @@
 # reads the GitHub App's private key and renewed tokens.  The model's
 # commands run as niwa and cannot.  ./github-app stores the key.
 set -eu
-umask 002
-d=/var/lib/niwa-github c=/src/niwa/connectors/github/connector
+d=/var/lib/niwa-github h=/var/lib/niwa-handoff c=/src/niwa/connectors/github/connector
 . "$d/app.env"
+# Scratch space only this account reads; $h is where it hands files to niwa.
+mkdir -p -m 700 "$d/tmp"
+export TMPDIR=$d/tmp NIWA_GITHUB_HANDOFF_DIR=$h
+find "$h" -mindepth 1 -mmin +60 -delete 2>/dev/null || true
 export NIWA_GITHUB_APP_CLIENT_ID NIWA_GITHUB_APP_KEY=$d/key.pem NIWA_GITHUB_APP_DIR=$d/tokens
 case ${1:-} in
-  onboarding) exec python3 -B "$c/onboarding.py" ;;
-  connector) exec python3 -B "$c/main.py" ;;
+  onboarding) umask 022; exec python3 -B "$c/onboarding.py" ;;
+  connector) umask 002; exec python3 -B "$c/main.py" ;;
   *) echo "usage: github-signer onboarding|connector" >&2; exit 2 ;;
 esac

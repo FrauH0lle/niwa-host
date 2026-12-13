@@ -115,6 +115,32 @@
         '("sudo" "-n" "-u" "niwa-app" "/opt/niwa-app/signer" "onboarding")
         niwa-github-onboarding-app-directory "/var/lib/niwa-github/tokens"))
 (niwa-install)
+;; Install the GitHub connector with its command wrapped to run as the signer,
+;; so its tokens stay unreadable to the model's commands.  Replaced when the
+;; kit or niwa changes its manifest or settings.
+(when (and (file-exists-p "/var/lib/niwa-github/app.env")
+           (file-exists-p "/src/niwa/connectors/github/niwa-connector.json"))
+  (require 'niwa-connector)
+  (require 'json)
+  (condition-case err
+  (let* ((src "/src/niwa/connectors/github/")
+         (tmp (make-temp-file "niwa-github-" t))
+         (manifest (with-temp-buffer
+                     (insert-file-contents (concat src "niwa-connector.json"))
+                     (json-parse-buffer :object-type 'hash-table)))
+         (root (niwa-connector--installed-root "github")))
+    (puthash "command" ["sudo" "-n" "-u" "niwa-app" "/opt/niwa-app/signer" "connector"] manifest)
+    (copy-file (concat src "settings.json") (expand-file-name "settings.json" tmp))
+    (with-temp-file (expand-file-name "niwa-connector.json" tmp)
+      (insert (json-serialize manifest)))
+    (unwind-protect
+        (unless (and (file-directory-p root)
+                     (cl-every (lambda (f) (equal (with-temp-buffer (insert-file-contents-literally (expand-file-name f tmp)) (buffer-string))
+                                                  (with-temp-buffer (insert-file-contents-literally (expand-file-name f root)) (buffer-string))))
+                               '("niwa-connector.json" "settings.json")))
+          (niwa-connector--publish tmp (and (file-directory-p root) "github")))
+      (delete-directory tmp t)))
+    (error (message "GitHub connector not installed: %s" (error-message-string err)))))
 ;; This profile manages startup explicitly.  Turning the opt-in off must
 ;; also suppress the desktop's automatic restart of a previously live host.
 (remove-hook 'emacs-startup-hook #'niwa--restore-host-lobby)

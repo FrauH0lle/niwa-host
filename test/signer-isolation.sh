@@ -14,6 +14,8 @@ mkdir -p "$d/h"
 cat > "$d/h/onboarding.py" <<'PY'
 import os, pwd
 key = open(os.environ["NIWA_GITHUB_APP_KEY"]).read()
+open(os.environ["NIWA_GITHUB_HANDOFF_DIR"] + "/bundle", "w").write("handed over")
+open(os.environ["TMPDIR"] + "/scratch", "w").write("signer scratch")
 print(pwd.getpwuid(os.getuid()).pw_name, key.startswith("-----BEGIN"), os.listdir(os.environ["NIWA_GITHUB_APP_DIR"]))
 PY
 chmod -R a+rX "$d"
@@ -39,4 +41,8 @@ as_model 'sudo -n -u root id' >/dev/null 2>&1 && fail 'niwa runs commands as roo
 # Control: through sudo the helper runs as the account that does read the key.
 [ "$(as_model 'sudo -n -u niwa-app /opt/niwa-app/signer onboarding')" = "niwa-app True ['owner-repo.json']" ] ||
   fail 'control: the signer helper does not run as niwa-app with the key'
+as_model 'cat /var/lib/niwa-github/tmp/scratch' >/dev/null 2>&1 && fail 'niwa reads the signer scratch space'
+# Handoff: the signer's file is readable by niwa (0644), niwa can clear it, and its scratch stays private.
+[ "$(as_model 'cat /var/lib/niwa-handoff/bundle; stat -c %a /var/lib/niwa-handoff/bundle')" = "handed over644" ] || fail 'niwa cannot read a handed-over file'
+as_model 'rm /var/lib/niwa-handoff/bundle' || fail 'niwa cannot clean the handoff directory'
 echo ok
