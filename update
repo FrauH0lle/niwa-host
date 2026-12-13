@@ -18,6 +18,9 @@ if ! flock -n 9; then
   echo "Another update is running; not updating" >&2
   exit 1
 fi
+# Only the waiting parent holds the lock. Even a Podman exec can leave a
+# long-lived monitor behind, which must not inherit descriptor 9.
+(
 services=$(hosts)
 force= rebuild=
 case ${1:-} in
@@ -159,4 +162,5 @@ for service in $services; do
                     (niwa-migrate-session-main)))))'
 done
 
-"$runtime" compose up -d --force-recreate 9>&-
+"$runtime" compose up -d --force-recreate
+) 9>&-
