@@ -59,8 +59,9 @@ file=$asset-linux-$arch
 commit_time() { grep -a -o 'vcs\.time=[0-9TZ:-]*' "$1" | head -n 1 | cut -d= -f2; }
 
 # The repository releases other things too; the newest relay one wins.
+# GitHub does not list releases by date, so sort them here.
 tag=$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=50" |
-  jq -r '[.[] | select(.draft | not) | select(.tag_name | startswith("relay-"))][0].tag_name')
+  jq -r '[.[] | select(.draft | not) | select(.tag_name | startswith("relay-"))] | sort_by(.created_at) | last | .tag_name')
 [ "$tag" != null ] || die "no relay release in $repo"
 
 tmp=$(mktemp -d)
