@@ -290,13 +290,22 @@ administrator you can reach everything on it.
 `NIWA_HOST_LOBBY=1 ./deploy HOST`, then `./lobby-link private`. To let them
 connect GitHub from the browser, store the shared GitHub App once with
 `./github-app private CLIENT_ID < app-private-key.pem`. The key goes into the
-host's own state (mode 600); delete your copy of the file afterwards. Do
-not sign in to a model or Git yourself: the person does that in the browser.
+host's own state (mode 600); delete your copy of the file afterwards.
+**Restart the host after `./github-app`** with `./compose restart private`:
+the GitHub connector is installed at startup, so until then there is no
+**Connect GitHub**. Do not sign in to a model or Git yourself: the person
+does that in the browser.
+
+**Check the host before sending the link.** `./compose ps` shows `private`
+running, and `./lobby-link private` prints the link only once the daemon
+answers (after a restart it waits up to a minute). Open that link yourself:
+the Workspaces page loads, **Personal** opens, and its GitHub panel offers
+**Connect GitHub**. If it does not, check `./compose logs private`, fix it
+and restart again. Then send the link.
 
 **What the AI can read.** The AI can read the GitHub App key and any token on
 that host: Niwa and its helpers run as the same user, so the host itself is the
-trust boundary, as in Niwa's `docs/permissions.md`. The shared GitHub App needs
-Issues write permission for reviewed replies.
+trust boundary, as in Niwa's `docs/permissions.md`.
 
 **Send the owner link.** Send the link from `./lobby-link private` to the
 person alone, in a private message. Whoever holds it controls that host, so
