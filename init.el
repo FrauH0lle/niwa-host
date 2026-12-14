@@ -108,39 +108,22 @@
         (and token (not (string-empty-p token)) token)))
 ;; Child processes must not inherit the relay credential.
 (setenv "NIWA_RELAY_HOST_TOKEN" nil)
-;; The GitHub App, once ./github-app stored it: the helper runs as the signer
-;; account (Dockerfile), so the App key and tokens are out of the model's reach.
-(when (file-exists-p "/var/lib/niwa-github/app.env")
-  (setq niwa-github-onboarding-command
-        '("sudo" "-n" "-u" "niwa-app" "/opt/niwa-app/signer" "onboarding")
-        niwa-github-onboarding-app-directory "/var/lib/niwa-github/tokens"))
+;; The GitHub App, once ./github-app stored it in this user's own state.  Niwa
+;; runs the plugin's helper as this user, so the AI can read the key and tokens.
+(let ((dir (expand-file-name "github-app/" user-emacs-directory)))
+  (when (file-readable-p (expand-file-name "client-id" dir))
+    (setq niwa-github-onboarding-command
+          (list "env"
+                (concat "NIWA_GITHUB_APP_CLIENT_ID="
+                        (string-trim (with-temp-buffer
+                                       (insert-file-contents (expand-file-name "client-id" dir))
+                                       (buffer-string))))
+                (concat "NIWA_GITHUB_APP_KEY=" dir "key.pem")
+                "python3" "-B" "/src/niwa/connectors/github/connector/onboarding.py")
+          niwa-github-onboarding-app-directory (concat dir "tokens"))
+    ;; The GitHub connector reads the renewed tokens from here.
+    (setenv "NIWA_GITHUB_APP_DIR" (concat dir "tokens"))))
 (niwa-install)
-;; Install the GitHub connector with its command wrapped to run as the signer,
-;; so its tokens stay unreadable to the model's commands.  Replaced when the
-;; kit or niwa changes its manifest or settings.
-(when (and (file-exists-p "/var/lib/niwa-github/app.env")
-           (file-exists-p "/src/niwa/connectors/github/niwa-connector.json"))
-  (require 'niwa-connector)
-  (require 'json)
-  (condition-case err
-  (let* ((src "/src/niwa/connectors/github/")
-         (tmp (make-temp-file "niwa-github-" t))
-         (manifest (with-temp-buffer
-                     (insert-file-contents (concat src "niwa-connector.json"))
-                     (json-parse-buffer :object-type 'hash-table)))
-         (root (niwa-connector--installed-root "github")))
-    (puthash "command" ["sudo" "-n" "-u" "niwa-app" "/opt/niwa-app/signer" "connector"] manifest)
-    (copy-file (concat src "settings.json") (expand-file-name "settings.json" tmp))
-    (with-temp-file (expand-file-name "niwa-connector.json" tmp)
-      (insert (json-serialize manifest)))
-    (unwind-protect
-        (unless (and (file-directory-p root)
-                     (cl-every (lambda (f) (equal (with-temp-buffer (insert-file-contents-literally (expand-file-name f tmp)) (buffer-string))
-                                                  (with-temp-buffer (insert-file-contents-literally (expand-file-name f root)) (buffer-string))))
-                               '("niwa-connector.json" "settings.json")))
-          (niwa-connector--publish tmp (and (file-directory-p root) "github")))
-      (delete-directory tmp t)))
-    (error (message "GitHub connector not installed: %s" (error-message-string err)))))
 ;; This profile manages startup explicitly.  Turning the opt-in off must
 ;; also suppress the desktop's automatic restart of a previously live host.
 (remove-hook 'emacs-startup-hook #'niwa--restore-host-lobby)

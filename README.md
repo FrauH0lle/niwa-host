@@ -289,25 +289,14 @@ administrator you can reach everything on it.
 **Provision a new person's host.** On a fresh machine, run
 `NIWA_HOST_LOBBY=1 ./deploy HOST`, then `./lobby-link private`. To let them
 connect GitHub from the browser, store the shared GitHub App once with
-`./github-app private CLIENT_ID < app-private-key.pem`. The key goes where the
-AI's commands cannot read it; delete your copy of the file afterwards. Do
+`./github-app private CLIENT_ID < app-private-key.pem`. The key goes into the
+host's own state (mode 600); delete your copy of the file afterwards. Do
 not sign in to a model or Git yourself: the person does that in the browser.
 
-**Where the GitHub files are.** Inside the host, `/var/lib/niwa-github` holds the
-App key and renewed tokens, and only the host's separate signer account can
-open it; the connector runs as that account too. When the signer has
-something for Niwa to use, such as a repository copy, it puts it in
-`/var/lib/niwa-handoff`, which Niwa can read and clear. Files there older than
-an hour are deleted the next time the signer runs, and the directory starts
-empty after every nightly recreate. Do not put anything else in either place.
-
-**What the signer does not guarantee.** The signer keeps tokens away from the
-model and limits writes to the bound repository: one comment or one draft
-pull request per call, with a token that expires within the hour. Owner
-approval is checked by the Niwa daemon, which runs as the same account as the
-AI. So the host itself remains the trust boundary, as in Niwa's
-`docs/permissions.md`. Token revocation after use is best effort. The shared
-GitHub App needs Issues write permission for reviewed replies.
+**What the AI can read.** The AI can read the GitHub App key and any token on
+that host: Niwa and its helpers run as the same user, so the host itself is the
+trust boundary, as in Niwa's `docs/permissions.md`. The shared GitHub App needs
+Issues write permission for reviewed replies.
 
 **Send the owner link.** Send the link from `./lobby-link private` to the
 person alone, in a private message. Whoever holds it controls that host, so
@@ -322,7 +311,7 @@ login stay.
 
 **Remove a host.** Export or keep whatever the person wants first. Then
 `./compose down`, and delete the host's volumes (`podman volume rm
-niwa-host_private-state niwa-host_private-tools niwa-host_private-github`) and its
+niwa-host_private-state niwa-host_private-tools`) and its
 projects directory. That erases their model login, the stored GitHub key and
 all their files; it cannot be undone. Also delete the GitHub App's
 installation from the person's repository on GitHub.
