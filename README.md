@@ -258,12 +258,20 @@ instructions in the project that mention it:
 For another isolated lobby, add a service like `public` in `compose.yaml`
 with its own project mount, state and tools volumes, and scoped credentials.
 Give it a unique container name, hostname and `git/HOST` directory. Only
-the person administering that service should receive its owner link. From
-an empty session, use **Session settings → Account** to sign in to Codex or
-Claude Code. Sign-in replaces that provider's login for the **whole daemon**.
-The host's `niwa-gpt6` preset and delegated launches use Codex even if the
-lead model changes. Other providers need a matching host preset and launch
-menu. API keys require host setup; never enter them in chat or shared `.env`.
+the person administering that service should receive its owner link. Sign-in
+replaces that provider's login for the **whole daemon**; never enter API keys
+in chat or shared `.env`.
+
+- **With `NIWA_HOST_LOBBY=1`** (see below), the owner signs in under
+  **Account** on the Workspaces page and can store an API key for OpenAI or
+  Anthropic there. The provider they sign in to becomes the default when it
+  is the only usable one; otherwise they choose under **Models**. That choice
+  governs chats and delegated launches, so a Claude default never starts a
+  Codex worker.
+- **Without it** (a project-only lobby), use **Session settings → Account**
+  from an empty session to sign in to Codex or Claude Code. The host's
+  `niwa-gpt6` preset and delegated launches use Codex even if the lead model
+  changes. Other providers need a matching host preset and launch menu.
 
 ### A host with its own lobby
 
