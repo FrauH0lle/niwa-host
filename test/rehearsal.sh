@@ -165,6 +165,9 @@ if [ "$lobby" = 1 ]; then
   [ "$(ec private '(and niwa-github-onboarding-command t)')" = t ] || fail 'private: GitHub helper not configured'
   [ "$(ec public '(bound-and-true-p niwa-github-onboarding-command)')" = nil ] || fail 'public: GitHub helper configured without an App'
   [ "$(podman exec "$p-private" stat -c '%U %a' /home/niwa/.emacs.d/github-app/key.pem)" = 'niwa 600' ] || fail 'private: App key is not the user'"'"'s, mode 600'
+  # Watch needs the ordinary connector package: installed, offered in the browser, not wrapped.
+  [ "$(ec private '(progn (require (quote niwa-connector-settings)) (and (seq-find (lambda (c) (equal (plist-get c :name) "github")) (niwa-connections--browser-connectors)) (not (member "sudo" (niwa-connector-package-command (niwa-connector-read-package (niwa-connector--installed-root "github"))))) t))')" = t ] || fail 'private: the GitHub connector package is not installed'
+  [ "$(ec public '(progn (require (quote niwa-connector)) (and (file-directory-p (niwa-connector--installed-root "github")) t))')" = nil ] || fail 'public: GitHub connector installed without an App'
   # Two owners: the other host has no App files, no workspace of this one, its own link.
   podman exec "$p-private" touch /projects/Personal/only-private
   podman exec "$p-public" sh -c 'test ! -e /home/niwa/.emacs.d/github-app && test ! -e /projects/Personal/only-private' ||

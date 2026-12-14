@@ -124,6 +124,24 @@
     ;; The GitHub connector reads the renewed tokens from here.
     (setenv "NIWA_GITHUB_APP_DIR" (concat dir "tokens"))))
 (niwa-install)
+;; Watch needs the ordinary GitHub connector installed.  Install it from niwa's
+;; checkout once the App is stored, and replace it when its manifest or settings
+;; change.  A failure is logged and never stops startup.
+(when (and (file-readable-p (expand-file-name "github-app/client-id" user-emacs-directory))
+           (file-exists-p "/src/niwa/connectors/github/niwa-connector.json"))
+  (require 'niwa-connector)
+  (condition-case err
+      (let ((source "/src/niwa/connectors/github/")
+            (root (file-name-as-directory (niwa-connector--installed-root "github"))))
+        (let ((same (lambda (name)
+                      (equal (with-temp-buffer
+                               (insert-file-contents-literally (concat source name)) (buffer-string))
+                             (with-temp-buffer
+                               (insert-file-contents-literally (concat root name)) (buffer-string))))))
+          (cond ((not (file-directory-p root)) (niwa-connector-install source))
+                ((not (and (funcall same "niwa-connector.json") (funcall same "settings.json")))
+                 (niwa-connector-update "github")))))
+    (error (message "GitHub connector not installed: %s" (error-message-string err)))))
 ;; This profile manages startup explicitly.  Turning the opt-in off must
 ;; also suppress the desktop's automatic restart of a previously live host.
 (remove-hook 'emacs-startup-hook #'niwa--restore-host-lobby)
