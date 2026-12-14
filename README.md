@@ -264,10 +264,10 @@ in chat or shared `.env`.
 
 - **With `NIWA_HOST_LOBBY=1`** (see below), the owner signs in under
   **Account** on the Workspaces page and can store an API key for OpenAI or
-  Anthropic there. The provider they sign in to becomes the default when it
-  is the only usable one; otherwise they choose under **Models**. That choice
-  governs chats and delegated launches, so a Claude default never starts a
-  Codex worker.
+  Anthropic there. When no default has been chosen yet and the provider they
+  sign in to is the only usable one, it becomes the default; otherwise they
+  choose under **Models**. The default governs chats and delegated launches
+  unless a role under **Models** names another provider.
 - **Without it** (a project-only lobby), use **Session settings → Account**
   from an empty session to sign in to Codex or Claude Code. The host's
   `niwa-gpt6` preset and delegated launches use Codex even if the lead model
